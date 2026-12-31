@@ -46,8 +46,8 @@ export async function firmarVapid({ publica, privada, asunto }, audiencia, ahora
   return `${base}.${aBase64Url(firma)}`;
 }
 
-export async function enviarPush(env, body) {
-  const { subscription, title, body: mensaje, url, tag } = body;
+/** Envía un aviso a un dispositivo y devuelve el estado HTTP del servicio de push. */
+export async function mandarA(env, subscription, { title, body: mensaje, url, tag }) {
   if (!subscription?.keys?.p256dh || !subscription.keys.auth || !title) throw new ErrorHttp(400, 'Faltan datos del aviso.');
   let destino;
   try { destino = new URL(subscription.endpoint); } catch { destino = null; }
@@ -70,6 +70,11 @@ export async function enviarPush(env, body) {
     },
     body: await cifrarMensaje(contenido, subscription.keys)
   });
-  if (!res.ok) throw new ErrorHttp(502, `El servicio de avisos respondió ${res.status}.`);
+  return res.status;
+}
+
+export async function enviarPush(env, body) {
+  const estado = await mandarA(env, body.subscription, body);
+  if (estado >= 300) throw new ErrorHttp(502, `El servicio de avisos respondió ${estado}.`);
   return { success: true };
 }

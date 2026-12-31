@@ -20,6 +20,15 @@ Pedido: `{ imagen }`. Respuesta: `{ productos: [{ nombre, fecha }] }`, con `fech
 
 Recetas y plan semanal. Pedido: `{ prompt, temperature?, maxTokens?, model? }`. Respuesta sin cambios: `{ candidates: [{ content: { parts: [{ text }] } }] }`.
 
+## Casa: `POST /avisos`, `/compra`, `/copia`, `/copias`
+
+Todas llevan `houseId` y responden 403 si quien pide no es miembro.
+
+- `/avisos`: `{ vencen?: [{ nombre, vence }], subscription?: objeto | null }`. `null` deja de avisar.
+- `/compra`: `{ mensaje }`. Avisa a los demás miembros.
+- `/copia`: sin `copia` responde `{ hace_falta }`; con `copia` la guarda si hace falta.
+- `/copias`: sin `fecha` responde `{ fechas }`; con `fecha`, `{ copia }`.
+
 ## `POST /error`
 
 Pedido: `{ origen, mensaje, pila[] }`, ya sin datos personales. Queda en los registros del Worker. Respuesta: `{ ok: true }`.

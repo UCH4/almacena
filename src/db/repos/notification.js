@@ -45,14 +45,6 @@ export async function markNotificationsRead(houseId, notifications) {
   await batch.commit();
 }
 
-export async function savePushSubscription(houseId, userId, subscription) {
-  await setDoc(doc(db, 'houses', houseId, 'pushSubscriptions', userId), {
-    subscription,
-    userId,
-    updatedAt: serverTimestamp()
-  });
-}
-
 export async function checkAndCreateStockAlert(houseId, productId) {
   const productRef = doc(db, 'houses', houseId, 'products', productId);
   const pSnap = await getDoc(productRef);

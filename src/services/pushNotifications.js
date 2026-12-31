@@ -31,15 +31,6 @@ export async function unsubscribeUser() {
   if (subscription) await subscription.unsubscribe();
 }
 
-export async function saveSubscriptionToFirestore(subscription, dbProvider, houseId, userId) {
-  if (!dbProvider || !houseId || !userId) return;
-  try {
-    await dbProvider.savePushSubscription(houseId, userId, JSON.parse(JSON.stringify(subscription)));
-  } catch (e) {
-    console.error('Error guardando subscripción push:', e);
-  }
-}
-
 /** Lanza un error con mensaje legible si el aviso no se pudo enviar. */
 export function sendTestPush(subscription) {
   return pedirAlWorker('/push', {

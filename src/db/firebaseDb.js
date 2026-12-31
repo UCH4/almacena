@@ -57,7 +57,6 @@ class FirebaseDb {
 
   // Avisos
   markNotificationsRead(houseId, lista) { return avisos.markNotificationsRead(houseId, lista); }
-  savePushSubscription(houseId, userId, sub) { return avisos.savePushSubscription(houseId, userId, sub); }
 }
 
 export const firebaseDb = new FirebaseDb();

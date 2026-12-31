@@ -89,6 +89,9 @@
 - [X] T043 Cuántos comen, qué falta y descuento confirmado en src/components/CierreReceta.jsx (FR-030)
 - [X] T044 Filtro de dietas en src/services/recetas.js y src/services/gemini.js (FR-031)
 - [X] T045 Pruebas automáticas, registro de fallas y recorte de consumo (README, ADR-8)
+- [X] T046 Avisos de vencimientos y compras en functions/lib/casa.js, src/services/avisos.js y src/hooks/useAvisos.js (FR-032)
+- [X] T047 Copia semanal y restauración en src/pages/Mas.jsx (FR-033)
+- [X] T048 Entorno de prueba con emuladores: `npm run dev:prueba`
 
 ## Dependencies & Execution Order
 

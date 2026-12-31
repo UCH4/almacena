@@ -51,5 +51,5 @@ export async function exigirUsuario(request, env) {
     const { success } = await env.LIMITE.limit({ key: uid });
     if (!success) throw new ErrorHttp(429, 'Hiciste muchos pedidos seguidos. Esperá un minuto.');
   }
-  return uid;
+  return { uid, token };
 }

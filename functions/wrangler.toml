@@ -9,6 +9,15 @@ enabled = true
 [observability.logs]
 invocation_logs = false
 
+# Avisos y copias semanales
+[[kv_namespaces]]
+binding = "DATOS"
+id = "30f6fab29e5d4564800a956985f2b251"
+
+# Todos los días a las 9 de Argentina
+[triggers]
+crons = ["0 12 * * *"]
+
 [ai]
 binding = "AI"
 
