@@ -153,6 +153,7 @@ que falta y va tildando.
 - **FR-031**: Toda sugerencia de la IA MUST pasar por un filtro propio de dietas antes de mostrarse o guardarse.
 - **FR-032**: Con avisos activados, la app MUST avisar aunque esté cerrada lo que vence hoy o mañana y las compras que cargan otros miembros. MUST dejar de hacerlo al desactivar, salir de la casa o cerrar sesión.
 - **FR-033**: Con cuenta, MUST guardarse una copia semanal accesible solo para miembros, nunca armada con datos incompletos.
+- **FR-034**: La app MUST mostrar cómo cambió el precio de cada producto y dónde salió menos, comparando comercios solo con precios de los últimos 45 días. Unir nombres distintos MUST ser decisión de la persona.
 - **FR-029**: La app MUST ofrecer tema claro, oscuro y automático, con contraste de texto de al menos 4,5:1.
 
 ### Key Entities

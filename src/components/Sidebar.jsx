@@ -64,6 +64,12 @@ export default function Sidebar({ activePage, setActivePage, unreadNotifs, pendi
         {unreadNotifs > 0 && <span className="badge" id="badge-notif">{unreadNotifs}</span>}
       </button>
       <button 
+        className={`nav-item ${activePage === 'precios' ? 'active' : ''}`} 
+        onClick={() => handleNavClick('precios')}
+      >
+        <span className="icon">🏷️</span>Precios
+      </button>
+      <button 
         className={`nav-item ${activePage === 'actividad' ? 'active' : ''}`} 
         onClick={() => handleNavClick('actividad')}
       >

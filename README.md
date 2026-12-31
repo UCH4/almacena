@@ -132,6 +132,7 @@ houses/{houseId}
   ├── presupuesto: { total, porCategoria }?
   ├── listaCompras: { [id]: { nombre, listo, creado } }?
   ├── saldosVersion: number
+  ├── preciosIguales: { [clave]: clave }?   ← productos unidos a mano
   └── createdAt: Timestamp
 
 houses/{houseId}/purchases/{purchaseId}

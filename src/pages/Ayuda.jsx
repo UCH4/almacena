@@ -13,6 +13,7 @@ const TEMAS = [
   ['¿Cómo se eligen las recetas?', 'Primero van las que podés hacer con lo que hay en casa y que se acercan al plato para tu actividad: mitad verduras, un cuarto proteínas y un cuarto hidratos en un día tranquilo, y más hidratos si te movés más. Podés marcar vegetariana, sin TACC o sin lactosa. Es una guía general, no un plan médico.'],
   ['¿Para qué sirve el presupuesto?', 'En Gastos podés poner un tope por mes, total y por categoría. La barra se pone naranja al 80 % y roja al pasarte.'],
   ['¿Cómo invito a alguien?', 'Con cuenta, compartí el código que está en Más. Sin cuenta, agregá a cada conviviente por su nombre para dividir gastos en este dispositivo.'],
+  ['¿Cómo comparo precios?', 'En Más → Precios ves cuánto cambió cada producto y dónde lo pagaste menos en los últimos 45 días. Si un súper lo escribe distinto, tocá el producto y unilo con el otro nombre. En la Lista aparece dónde te salió más barato.'],
   ['¿Qué avisos manda?', 'Activalos en Más → Avisos. Con la app cerrada te avisa a la mañana lo que vence hoy o mañana, y cuando otra persona de la casa carga una compra.'],
   ['¿Se hacen copias solas?', 'Con cuenta, sí: una por semana al abrir la app, guardada dos meses en el servicio en la nube de AlacenaApp y visible solo para tu casa. Las ves en Más → Copias automáticas. Restaurar agrega lo que falte, sin duplicar.'],
   ['¿Hay modo oscuro?', 'Sí, en Más → Aspecto. En Automático sigue la configuración de tu teléfono o computadora.'],

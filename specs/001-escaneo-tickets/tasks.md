@@ -92,6 +92,7 @@
 - [X] T046 Avisos de vencimientos y compras en functions/lib/casa.js, src/services/avisos.js y src/hooks/useAvisos.js (FR-032)
 - [X] T047 Copia semanal y restauración en src/pages/Mas.jsx (FR-033)
 - [X] T048 Entorno de prueba con emuladores: `npm run dev:prueba`
+- [X] T049 Comparación de precios en src/services/precios.js, src/pages/Precios.jsx y src/pages/Lista.jsx (FR-034)
 
 ## Dependencies & Execution Order
 
