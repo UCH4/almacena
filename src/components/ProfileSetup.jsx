@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 const EMOJIS = [
   '🧑', '👨', '👩', '🧔', '👱‍♀️', '👱‍♂️',
@@ -21,7 +21,7 @@ export default function ProfileSetup({ user, onSave, onLogout }) {
     setSaving(true);
     try {
       await onSave(nickname.trim(), emoji, birthDate);
-    } catch (e) {
+    } catch {
       // handled by App
     }
     setSaving(false);

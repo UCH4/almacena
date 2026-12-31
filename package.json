@@ -1,5 +1,5 @@
 {
-  "name": "temp-vite",
+  "name": "alacena",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,11 +9,14 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:reglas": "firebase emulators:exec --only firestore --project demo-alacena '\"$npm_node_execpath\" node_modules/vitest/vitest.mjs run --config vitest.reglas.config.js'"
   },
   "dependencies": {
     "firebase": "^12.14.0",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.17.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "tesseract.js": "^7.0.0",
@@ -21,6 +24,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",

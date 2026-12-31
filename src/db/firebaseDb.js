@@ -1,150 +1,63 @@
-import { doc, getDoc, updateDoc, getDocs, query, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from './firebase';
-import { localCache } from './localCache';
+import * as casas from './repos/house';
+import * as perfiles from './repos/profile';
+import * as compras from './repos/purchase';
+import * as productos from './repos/product';
+import * as avisos from './repos/notification';
 
-import {
-  getHouse, getUserHouses, switchHouse, createHouse, joinHouse,
-  updateHouseCategories, updateMemberInfo, leaveHouse,
-  updateHouseSheetUrl, updateHouseWebhookUrl, syncToWebhook,
-  subscribeToHouse
-} from './repos/house';
-import {
-  getUserProfile, saveUserProfile
-} from './repos/profile';
-import {
-  subscribeToPurchases, addPurchase, updatePurchase, deletePurchase,
-  saldarDeudas, getBalances
-} from './repos/purchase';
-import {
-  subscribeToProducts, consumeProduct, consumeMultipleProducts,
-  addProduct, updateProduct, deleteProduct
-} from './repos/product';
-import {
-  subscribeToNotifications, subscribeToAuditLog,
-  markNotificationsRead, savePushSubscription, saveMealPlan,
-  checkAndCreateStockAlert
-} from './repos/notification';
-
+/** Datos en Firestore. Misma interfaz que mockDb (modo local). */
 class FirebaseDb {
-  constructor() {
-    this.currentUser = null;
-  }
+  currentUser = null;
 
-  setCurrentUser(user) {
-    this.currentUser = user;
-  }
+  setCurrentUser(user) { this.currentUser = user; }
 
-  _userMeta() {
+  get meta() {
     const u = this.currentUser;
-    return u ? { uid: u.uid, displayName: u.displayName || u.email || "Usuario" } : null;
+    return u ? { uid: u.uid, displayName: u.nickname || u.displayName || u.email || 'Usuario' } : null;
   }
 
-  // --- PERFILES ---
-  getUserProfile(userId) { return getUserProfile(userId); }
-  saveUserProfile(userId, data) { return saveUserProfile(userId, data); }
+  // Perfiles
+  getUserProfile(userId) { return perfiles.getUserProfile(userId); }
+  saveUserProfile(userId, data) { return perfiles.saveUserProfile(userId, data); }
 
-  // --- CASAS ---
-  getHouse(houseId) { return getHouse(houseId); }
-  getUserHouses(userId) { return getUserHouses(userId); }
-  switchHouse(userId, houseId) { return switchHouse(userId, houseId); }
-  createHouse(userId, houseName, userName, userPhoto, userEmoji) {
-    return createHouse(userId, houseName, userName, userPhoto, userEmoji);
-  }
-  joinHouse(userId, inviteCode, userName, userPhoto, userEmoji) {
-    return joinHouse(userId, inviteCode, userName, userPhoto, userEmoji);
-  }
-  updateHouseCategories(houseId, categories) {
-    return updateHouseCategories(houseId, categories);
-  }
-  updateMemberInfo(houseId, userId, data) {
-    return updateMemberInfo(houseId, userId, data);
-  }
-  leaveHouse(houseId, userId, userName) {
-    return leaveHouse(houseId, userId, userName);
-  }
-  updateHouseSheetUrl(houseId, sheetUrl) {
-    return updateHouseSheetUrl(houseId, sheetUrl);
-  }
-  updateHouseWebhookUrl(houseId, webhookUrl) {
-    return updateHouseWebhookUrl(houseId, webhookUrl);
-  }
-  syncToWebhook(houseId, data) { return syncToWebhook(houseId, data); }
+  // Casas
+  getHouse(houseId) { return casas.getHouse(houseId); }
+  getUserHouses(userId) { return casas.getUserHouses(userId); }
+  switchHouse(userId, houseId) { return casas.switchHouse(userId, houseId); }
+  createHouse(...args) { return casas.createHouse(...args); }
+  joinHouse(...args) { return casas.joinHouse(...args); }
+  leaveHouse(...args) { return casas.leaveHouse(...args); }
+  updateHouseCategories(houseId, categories) { return casas.updateHouseCategories(houseId, categories); }
+  updateMemberInfo(houseId, userId, data) { return casas.updateMemberInfo(houseId, userId, data); }
+  updateHouseFields(houseId, cambios) { return casas.updateHouseFields(houseId, cambios); }
+  syncToWebhook(houseId, data) { return casas.syncToWebhook(houseId, data); }
 
-  // --- SUBSCRIPTIONS ---
-  subscribeToHouse(houseId, callback) {
-    return subscribeToHouse(houseId, (data) => {
-      localCache.setAll('house', [data]);
-      callback(data);
-    });
-  }
+  // Suscripciones
+  subscribeToHouse(houseId, cb) { return casas.subscribeToHouse(houseId, cb); }
+  subscribeToPurchases(houseId, cb) { return compras.subscribeToPurchases(houseId, cb); }
+  subscribeToProducts(houseId, cb) { return productos.subscribeToProducts(houseId, cb); }
+  subscribeToNotifications(houseId, cb) { return avisos.subscribeToNotifications(houseId, cb); }
+  subscribeToAuditLog(houseId, cb) { return avisos.subscribeToAuditLog(houseId, cb); }
 
-  subscribeToPurchases(houseId, callback) {
-    return subscribeToPurchases(houseId, (list) => {
-      localCache.setAll('purchases', list);
-      callback(list);
-    });
-  }
+  // Compras y pagos
+  addPurchase(houseId, purchase) { return compras.addPurchase(houseId, purchase, this.meta); }
+  updatePurchase(houseId, id, data) { return compras.updatePurchase(houseId, id, data, this.meta); }
+  deletePurchase(houseId, id) { return compras.deletePurchase(houseId, id, this.meta); }
+  saldarDeudas(houseId, pago, nombres) { return compras.saldarDeudas(houseId, pago, nombres, this.meta); }
+  recalcularSaldos(houseId) { return compras.recalcularSaldos(houseId); }
+  leerTodo(houseId) { return compras.leerTodo(houseId); }
+  importar(houseId, datos) { return compras.importar(houseId, datos, this.meta); }
 
-  subscribeToProducts(houseId, callback) {
-    return subscribeToProducts(houseId, (list) => {
-      localCache.setAll('products', list);
-      callback(list);
-    });
-  }
+  // Productos
+  consumeProduct(houseId, id, amount) { return productos.consumeProduct(houseId, id, amount, this.meta); }
+  reponerProducto(houseId, id, amount) { return productos.reponerProducto(houseId, id, amount, this.meta); }
+  consumeMultipleProducts(houseId, consumos) { return productos.consumeMultipleProducts(houseId, consumos, this.meta); }
+  addProduct(houseId, product) { return productos.addProduct(houseId, product, this.meta); }
+  updateProduct(houseId, id, data) { return productos.updateProduct(houseId, id, data, this.meta); }
+  deleteProduct(houseId, id) { return productos.deleteProduct(houseId, id, this.meta); }
 
-  subscribeToNotifications(houseId, callback) {
-    return subscribeToNotifications(houseId, callback);
-  }
-
-  subscribeToAuditLog(houseId, callback) {
-    return subscribeToAuditLog(houseId, callback);
-  }
-
-  // --- COMPRAS ---
-  addPurchase(houseId, purchase) {
-    return addPurchase(houseId, purchase, this._userMeta());
-  }
-  updatePurchase(houseId, purchaseId, data) {
-    return updatePurchase(houseId, purchaseId, data, this._userMeta());
-  }
-  deletePurchase(houseId, purchaseId) {
-    return deletePurchase(houseId, purchaseId, this._userMeta());
-  }
-  saldarDeudas(houseId, balance, payerUid, receiverUid, payerName, receiverName) {
-    return saldarDeudas(houseId, balance, payerUid, receiverUid, payerName, receiverName, this._userMeta());
-  }
-  getBalances(houseId) { return getBalances(houseId); }
-
-  // --- PRODUCTOS ---
-  consumeProduct(houseId, productId, amount) {
-    return consumeProduct(houseId, productId, amount, this._userMeta());
-  }
-  consumeMultipleProducts(houseId, consumptions) {
-    return consumeMultipleProducts(houseId, consumptions, this._userMeta());
-  }
-  addProduct(houseId, product) {
-    return addProduct(houseId, product, this._userMeta());
-  }
-  updateProduct(houseId, productId, data) {
-    return updateProduct(houseId, productId, data, this._userMeta());
-  }
-  deleteProduct(houseId, productId) {
-    return deleteProduct(houseId, productId, this._userMeta());
-  }
-
-  // --- NOTIFICACIONES ---
-  markNotificationsRead(houseId, notifications) {
-    return markNotificationsRead(houseId, notifications, this._userMeta());
-  }
-  savePushSubscription(houseId, userId, subscription) {
-    return savePushSubscription(houseId, userId, subscription);
-  }
-  saveMealPlan(houseId, mealPlan) {
-    return saveMealPlan(houseId, mealPlan);
-  }
-  checkAndCreateStockAlert(houseId, productId) {
-    return checkAndCreateStockAlert(houseId, productId);
-  }
+  // Avisos
+  markNotificationsRead(houseId, lista) { return avisos.markNotificationsRead(houseId, lista); }
+  savePushSubscription(houseId, userId, sub) { return avisos.savePushSubscription(houseId, userId, sub); }
 }
 
 export const firebaseDb = new FirebaseDb();

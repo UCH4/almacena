@@ -1,5 +1,7 @@
 # 🏠 AlacenaApp — Task List
 
+> Histórico. Las tareas vigentes están en `specs/001-escaneo-tickets/tasks.md`.
+
 > **Regla:** 1 paso a la vez. No avanzar hasta que el paso actual esté verificado.
 > Última actualización: 2026-06-22
 

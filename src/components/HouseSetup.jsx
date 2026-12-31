@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 export default function HouseSetup({ onCreateHouse, onJoinHouse, onLogout, user }) {
   const [activeTab, setActiveTab] = useState('create'); // 'create' or 'join'

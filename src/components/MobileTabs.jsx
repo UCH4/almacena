@@ -1,45 +1,20 @@
-import React from 'react';
-
-export default function MobileTabs({ activePage, setActivePage, pendingPurchases }) {
+export default function MobileTabs({ activePage, setActivePage, pendingPurchases, unreadNotifs }) {
+  const tabs = [
+    ['dashboard', '📊', 'Inicio'],
+    ['compras', '🛒', 'Compras', pendingPurchases],
+    ['stock', '🧊', 'Heladera'],
+    ['lista', '📝', 'Lista'],
+    ['gastos', '💸', 'Gastos'],
+    ['mas', '☰', 'Más', unreadNotifs]
+  ];
   return (
     <div className="mobile-bar">
-      <button 
-        className={`mobile-tab ${activePage === 'dashboard' ? 'active' : ''}`} 
-        onClick={() => setActivePage('dashboard')}
-      >
-        <span className="m-icon">📊</span>Inicio
-      </button>
-      <button 
-        className={`mobile-tab ${activePage === 'compras' ? 'active' : ''}`} 
-        onClick={() => setActivePage('compras')}
-      >
-        <span className="m-icon">🛒</span>Compras
-        {pendingPurchases > 0 && <span className="m-badge">{pendingPurchases}</span>}
-      </button>
-      <button 
-        className={`mobile-tab ${activePage === 'stock' ? 'active' : ''}`} 
-        onClick={() => setActivePage('stock')}
-      >
-        <span className="m-icon">📦</span>Stock
-      </button>
-      <button 
-        className={`mobile-tab ${activePage === 'gastos' ? 'active' : ''}`} 
-        onClick={() => setActivePage('gastos')}
-      >
-        <span className="m-icon">💸</span>Gastos
-      </button>
-      <button 
-        className={`mobile-tab ${activePage === 'recetas' ? 'active' : ''}`} 
-        onClick={() => setActivePage('recetas')}
-      >
-        <span className="m-icon">🍽️</span>Recetas
-      </button>
-      <button 
-        className={`mobile-tab ${activePage === 'actividad' ? 'active' : ''}`} 
-        onClick={() => setActivePage('actividad')}
-      >
-        <span className="m-icon">📋</span>Traza
-      </button>
+      {tabs.map(([pagina, icono, nombre, cantidad]) => (
+        <button key={pagina} className={`mobile-tab ${activePage === pagina ? 'active' : ''}`} onClick={() => setActivePage(pagina)}>
+          <span className="m-icon">{icono}</span>{nombre}
+          {cantidad > 0 && <span className="m-badge">{cantidad}</span>}
+        </button>
+      ))}
     </div>
   );
 }

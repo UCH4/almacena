@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'functions/node_modules', '.wrangler', 'functions/.wrangler']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
@@ -18,4 +18,6 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
+  { files: ['public/sw.js'], languageOptions: { globals: globals.serviceworker } },
+  { files: ['functions/index.js', 'functions/.eslintrc.js'], languageOptions: { globals: globals.node } },
 ])

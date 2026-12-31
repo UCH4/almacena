@@ -1,9 +1,13 @@
 import {
-  collection, doc, setDoc, getDoc, updateDoc, onSnapshot, serverTimestamp
+  collection, doc, setDoc, getDoc, updateDoc, onSnapshot, serverTimestamp,
+  arrayUnion, FieldPath, deleteField
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { writeAuditEntry } from './audit';
 import { saveUserProfile } from './profile';
+import { enviar } from './escritura';
+import { SALDOS_VERSION } from './purchase';
+import { CATEGORIAS } from '../../data/catalogo';
 
 export async function getHouse(houseId) {
   const docRef = doc(db, 'houses', houseId);
@@ -32,8 +36,14 @@ export async function switchHouse(userId, houseId) {
   return { id: houseId, ...houseData };
 }
 
+// Sin caracteres que se confundan al dictarlos (0/O, 1/I).
+function generarCodigo() {
+  const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), n => letras[n % letras.length]).join('');
+}
+
 export async function createHouse(userId, houseName, userName, userPhoto = '', userEmoji = '') {
-  const inviteCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+  const inviteCode = generarCodigo();
   const houseRef = doc(collection(db, 'houses'));
   const houseId = houseRef.id;
 
@@ -47,7 +57,9 @@ export async function createHouse(userId, houseName, userName, userPhoto = '', u
     owner: userId,
     members: [userId],
     membersInfo: { [userId]: memberInfo },
-    categories: ['lácteos', 'carnes', 'verduras', 'despensa', 'bebidas', 'limpieza', 'perfumería'],
+    categories: CATEGORIAS,
+    monthlyBalances: {},
+    saldosVersion: SALDOS_VERSION,
     createdAt: serverTimestamp()
   };
 
@@ -94,62 +106,40 @@ export async function joinHouse(userId, inviteCodeStr, userName, userPhoto = '',
 
   const { houseId } = inviteSnap.data();
   const houseRef = doc(db, 'houses', houseId);
-  const houseSnap = await getDoc(houseRef);
-  if (!houseSnap.exists()) {
-    throw new Error('El hogar asociado a este código ya no existe.');
-  }
-  const houseData = houseSnap.data();
 
   const memberInfo = { name: userName, photo: userPhoto };
   if (userEmoji) memberInfo.emoji = userEmoji;
 
-  if (houseData.members.includes(userId)) {
-    const profileRef = doc(db, 'users', userId);
-    const profileSnap = await getDoc(profileRef);
-    const existingProfile = profileSnap.exists() ? profileSnap.data() : {};
-    const existingHouseIds = existingProfile.houseIds || [];
-    const updatedHouseIds = existingHouseIds.includes(houseId) ? existingHouseIds : [...existingHouseIds, houseId];
-    await setDoc(profileRef, {
-      activeHouseId: houseId,
-      houseIds: updatedHouseIds,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-    return houseData;
+  // Quien todavía no es miembro no puede leer la casa: se agrega a ciegas presentando el
+  // código (lo validan las reglas) y recién después la lee.
+  const profile = (await getDoc(doc(db, 'users', userId))).data() || {};
+  const houseIds = profile.houseIds || [];
+  if (!houseIds.includes(houseId)) {
+    try {
+      await updateDoc(houseRef,
+        'members', arrayUnion(userId),
+        new FieldPath('membersInfo', userId), memberInfo,
+        'codigoUsado', code
+      );
+    } catch (e) {
+      if (e.code === 'permission-denied') throw new Error('No se pudo entrar: el código ya no es válido o la casa está completa.', { cause: e });
+      throw e;
+    }
+    await writeAuditEntry(houseId, {
+      action: 'update',
+      entityType: 'house',
+      entityId: houseId,
+      userId,
+      userName: userName || 'Usuario',
+      summary: `${userName} se unió al hogar`
+    });
   }
 
-  const updatedMembers = [...houseData.members, userId];
-  const updatedMembersInfo = {
-    ...houseData.membersInfo,
-    [userId]: memberInfo
-  };
-
-  await updateDoc(houseRef, {
-    members: updatedMembers,
-    membersInfo: updatedMembersInfo,
-    inviteCode: houseData.inviteCode
-  });
-
-  const profileRef = doc(db, 'users', userId);
-  const profileSnap = await getDoc(profileRef);
-  const existingProfile = profileSnap.exists() ? profileSnap.data() : {};
-  const existingHouseIds = existingProfile.houseIds || [];
-  const updatedHouseIds = existingHouseIds.includes(houseId) ? existingHouseIds : [...existingHouseIds, houseId];
-  await setDoc(profileRef, {
+  await saveUserProfile(userId, {
     activeHouseId: houseId,
-    houseIds: updatedHouseIds,
-    updatedAt: serverTimestamp()
-  }, { merge: true });
-
-  await writeAuditEntry(houseId, {
-    action: 'update',
-    entityType: 'house',
-    entityId: houseId,
-    userId,
-    userName: userName || 'Usuario',
-    summary: `${userName} se unió al hogar`
+    houseIds: houseIds.includes(houseId) ? houseIds : [...houseIds, houseId]
   });
-
-  return { ...houseData, members: updatedMembers, membersInfo: updatedMembersInfo };
+  return { id: houseId, ...(await getHouse(houseId)) };
 }
 
 export async function updateHouseCategories(houseId, categories) {
@@ -194,6 +184,16 @@ export async function leaveHouse(houseId, userId, userName) {
     updateData.owner = updatedMembers[0];
   }
 
+  // Antes de salir: después ya no hay permiso para escribir en la casa.
+  await writeAuditEntry(houseId, {
+    action: 'leave',
+    entityType: 'house',
+    entityId: houseId,
+    userId,
+    userName: userName || 'Usuario',
+    summary: `${userName} abandonó el hogar`
+  });
+
   await updateDoc(houseRef, updateData);
 
   const profileRef = doc(db, 'users', userId);
@@ -204,26 +204,13 @@ export async function leaveHouse(houseId, userId, userName) {
   const activeHouseId = profile.activeHouseId === houseId ? (updatedHouseIds[0] || null) : profile.activeHouseId;
   await saveUserProfile(userId, { activeHouseId, houseIds: updatedHouseIds });
 
-  await writeAuditEntry(houseId, {
-    action: 'leave',
-    entityType: 'house',
-    entityId: houseId,
-    userId,
-    userName: userName || 'Usuario',
-    summary: `${userName} abandonó el hogar`
-  });
-
   return { left: true, remainingMembers: updatedMembers, activeHouseId };
 }
 
-export async function updateHouseSheetUrl(houseId, sheetUrl) {
-  const houseRef = doc(db, 'houses', houseId);
-  await updateDoc(houseRef, { sheetUrl });
-}
-
-export async function updateHouseWebhookUrl(houseId, webhookUrl) {
-  const houseRef = doc(db, 'houses', houseId);
-  await updateDoc(houseRef, { webhookUrl });
+/** Cambia campos puntuales. Cada entrada es [ruta, valor]; undefined borra el campo. */
+export async function updateHouseFields(houseId, cambios) {
+  const args = cambios.flatMap(([ruta, valor]) => [new FieldPath(...ruta), valor === undefined ? deleteField() : valor]);
+  await enviar(updateDoc(doc(db, 'houses', houseId), ...args));
 }
 
 export async function syncToWebhook(houseId, data) {
@@ -239,13 +226,9 @@ export async function syncToWebhook(houseId, data) {
 }
 
 export function subscribeToHouse(houseId, callback) {
-  return onSnapshot(doc(db, 'houses', houseId), { includeMetadataChanges: true }, (snap) => {
-    if (snap.metadata.hasPendingWrites) return;
-    if (snap.exists()) {
-      const data = { id: snap.id, ...snap.data() };
-      callback(data);
-    }
+  return onSnapshot(doc(db, 'houses', houseId), (snap) => {
+    if (snap.exists()) callback({ id: snap.id, ...snap.data() });
   }, (error) => {
-    console.error("Error subscribiéndose a hogar:", error);
+    console.error('Error subscribiéndose a hogar:', error);
   });
 }

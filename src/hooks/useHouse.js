@@ -5,56 +5,43 @@ export function useHouse(user, showToast) {
   const [house, setHouse] = useState(null);
   const [userHouses, setUserHouses] = useState([]);
   const [inviteCode, setInviteCode] = useState(null);
+  const [cargadoPara, setCargadoPara] = useState(null); // uid cuya casa ya se buscó
 
   useEffect(() => {
-    if (!user) {
-      setHouse(null);
-      setUserHouses([]);
-      return;
-    }
-
-    if (!user.uid) return;
-
-    // En modo local ya seteamos la casa en useAuth, no sobreescribir
-    if (user.uid === 'T' && !user.email) {
-      const localHouse = {
-        id: 'local_house',
-        name: 'Casa Tomas (Local)',
-        inviteCode: 'LOCAL',
-        members: ['T', 'S'],
-        membersInfo: { 'T': { name: 'Tomas' }, 'S': { name: 'Hermana' } },
-        categories: ['lácteos', 'carnes', 'verduras', 'despensa', 'bebidas', 'limpieza', 'perfumería']
-      };
-      setHouse(localHouse);
-      setUserHouses([localHouse]);
-      return;
-    }
+    if (!user?.uid) return;
+    let vigente = true; // si se cambia de cuenta mientras carga, no mostrar la casa anterior
 
     const initHouse = async () => {
+      let casa = null;
       try {
         const houses = await dbProvider.getUserHouses(user.uid);
+        if (!vigente) return;
         setUserHouses(houses);
 
         if (user.activeHouseId) {
           const houseData = houses.find(h => h.id === user.activeHouseId) || await dbProvider.getHouse(user.activeHouseId);
-          setHouse(houseData || null);
+          casa = houseData || null;
           if (houseData && (!user.houseIds || !user.houseIds.includes(user.activeHouseId))) {
             const updatedHouseIds = [...(user.houseIds || []), user.activeHouseId];
             await dbProvider.saveUserProfile(user.uid, { houseIds: updatedHouseIds });
           }
         } else if (houses.length > 0) {
           const firstHouse = houses[0];
-          setHouse(firstHouse);
+          casa = firstHouse;
           await dbProvider.saveUserProfile(user.uid, { activeHouseId: firstHouse.id });
-        } else {
-          setHouse(null);
         }
       } catch (e) {
         console.error('Error loading house:', e);
+      } finally {
+        if (vigente) {
+          setHouse(casa);
+          setCargadoPara(user.uid);
+        }
       }
     };
 
     initHouse();
+    return () => { vigente = false; };
   }, [user?.uid]);
 
   const handleCreateHouse = useCallback(async (houseName) => {
@@ -116,8 +103,9 @@ export function useHouse(user, showToast) {
     }
   }, [user, showToast]);
 
+  const cargandoCasa = !user?.uid || cargadoPara !== user.uid;
   return {
-    house, setHouse, userHouses, inviteCode,
+    house: cargandoCasa ? null : house, setHouse, userHouses, inviteCode, cargandoCasa,
     handleCreateHouse, handleCloseInviteModal, handleJoinHouse,
     handleLeaveHouse, handleSwitchHouse
   };

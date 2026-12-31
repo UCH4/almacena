@@ -1,25 +1,26 @@
 import { useState, useMemo } from 'react';
 import { dbProvider } from '../db/dbProvider';
 import AdBanner from '../components/AdBanner';
-
-
-function getUserName(uid, membersInfo) {
-  if (!membersInfo || !uid) return uid;
-  const info = membersInfo[uid];
-  const name = info?.name || info?.displayName || uid;
-  const emoji = info?.emoji || '';
-  return emoji + name;
-}
+import Presupuesto from '../components/Presupuesto';
+import { getUserName } from '../services/nombres';
+import { claveMes, claveMesActual } from '../services/fechas';
+import { comprasDelMes } from '../services/gastos';
+import { pesos } from '../services/dinero';
 
 function toCSV(headers, rows) {
-  const esc = v => `"${String(v || '').replace(/"/g, '""')}"`;
+  // El apóstrofo evita que una planilla ejecute como fórmula un texto venido de un ticket.
+  const esc = v => {
+    const t = String(v ?? '');
+    const seguro = typeof v === 'string' && /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
+    return `"${seguro.replace(/"/g, '""')}"`;
+  };
   const header = headers.map(esc).join(',');
   const body = rows.map(r => r.map(esc).join(','));
   return header + '\n' + body.join('\n');
 }
 
 function downloadCSV(filename, csv) {
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -28,23 +29,17 @@ function downloadCSV(filename, csv) {
   URL.revokeObjectURL(url);
 }
 
-export default function Gastos({ purchases, balances, onSaldarDeudas, showToast, house, products, user }) {
+export default function Gastos({ purchases, balances, onSaldarDeudas, onUpdateHouse, showToast, house, products, user }) {
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [sheetUrl, setSheetUrl] = useState(house?.sheetUrl || '');
   const [webhookUrl, setWebhookUrl] = useState(house?.webhookUrl || '');
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [monthFilter, setMonthFilter] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const [monthFilter, setMonthFilter] = useState(claveMesActual);
 
   const membersInfo = house?.membersInfo || {};
-  const members = house?.members || [user?.uid || 'T'];
+  const members = house.members;
   const currentUid = user?.uid || members[0];
-  const currentName = getUserName(currentUid, membersInfo);
-  const otherUid = members.find(uid => uid !== currentUid) || members[0];
-  const otherName = getUserName(otherUid, membersInfo);
 
   function computeMemberSplit(item, membersList) {
     const totalCost = item.precio * item.qty;
@@ -65,11 +60,11 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
     const items = [];
     purchases.forEach(p => {
       if (p.isSettlement || p.estado !== 'confirmada') return;
-      p.items.forEach(item => {
+      p.items.forEach((item, n) => {
         const totalCost = item.precio * item.qty;
         const byMember = computeMemberSplit(item, members);
         items.push({
-          id: `${p.id}-${item.nombre}`,
+          id: `${p.id}-${n}`,
           comercio: p.comercio,
           fecha: p.fecha,
           quien: p.quien,
@@ -86,60 +81,42 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
   }, [purchases, members]);
 
   const filteredItems = useMemo(() => {
-    return allItems.filter(i => i.fecha && i.fecha.startsWith(monthFilter));
+    return allItems.filter(i => claveMes(i.fecha) === monthFilter);
   }, [allItems, monthFilter]);
 
   const monthlySummary = useMemo(() => {
-    const mb = house?.monthlyBalances || {};
-    const monthData = mb[monthFilter];
-    const membersPaid = {};
-    members.forEach(uid => { membersPaid[uid] = 0; });
-
-    if (monthData && monthData.byMember) {
-      let general = 0;
-      members.forEach(uid => {
-        membersPaid[uid] = Math.round((monthData.byMember[uid]?.paid || 0) * 100) / 100;
-        general += membersPaid[uid];
-      });
-      return { total: { general, membersPaid }, storeRank: [] };
-    }
-
-    const general = filteredItems.reduce((acc, i) => acc + i.precioTotal, 0);
-    members.forEach(uid => {
-      membersPaid[uid] = filteredItems
-        .filter(i => i.quien === uid)
-        .reduce((acc, i) => acc + i.precioTotal, 0);
-    });
-
+    const delMes = comprasDelMes(purchases, monthFilter);
+    // Los saldos guardados cubren también compras viejas que no están en la lista cargada.
+    const guardado = house.saldosVersion === 2 ? house.monthlyBalances?.[monthFilter] : null;
+    const pagado = (uid) => guardado
+      ? guardado.byMember?.[uid]?.paid || 0
+      : delMes.reduce((acc, p) => acc + (p.quien === uid ? p.total : 0), 0);
     const stores = {};
-    for (const i of filteredItems) {
-      const key = i.comercio || 'Sin comercio';
-      stores[key] = (stores[key] || 0) + i.precioTotal;
-    }
-    const storeRank = Object.entries(stores).sort((a, b) => b[1] - a[1]);
-    return { total: { general, membersPaid }, storeRank };
-  }, [filteredItems, house?.monthlyBalances, monthFilter, members]);
+    delMes.forEach(p => { stores[p.comercio] = (stores[p.comercio] || 0) + p.total; });
+    return {
+      total: {
+        general: guardado ? guardado.totalSpent || 0 : delMes.reduce((acc, p) => acc + p.total, 0),
+        membersPaid: Object.fromEntries(members.map(uid => [uid, pagado(uid)]))
+      },
+      storeRank: Object.entries(stores).sort((a, b) => b[1] - a[1])
+    };
+  }, [purchases, house, monthFilter, members]);
 
-  const handleSaveSheetUrl = async () => {
-    setSaving(true);
-    try {
-      await dbProvider.updateHouseSheetUrl(house.id, sheetUrl);
-      showToast('✅ URL de Google Sheets guardada', 'success');
-    } catch {
-      showToast('❌ Error al guardar', 'error');
+  const guardarUrl = async (campo, url, exito) => {
+    if (url && !/^https:\/\//.test(url)) {
+      showToast('⚠️ La dirección tiene que empezar con https://', 'error');
+      return;
     }
+    setSaving(true);
+    await onUpdateHouse([[[campo], url]], exito);
     setSaving(false);
   };
+  const handleSaveSheetUrl = () => guardarUrl('sheetUrl', sheetUrl.trim(), '✅ URL de Google Sheets guardada');
+  const handleSaveWebhookUrl = () => guardarUrl('webhookUrl', webhookUrl.trim(), '✅ URL de Webhook guardada');
 
-  const handleSaveWebhookUrl = async () => {
-    setSaving(true);
-    try {
-      await dbProvider.updateHouseWebhookUrl(house.id, webhookUrl);
-      showToast('✅ URL de Webhook guardada', 'success');
-    } catch {
-      showToast('❌ Error al guardar', 'error');
-    }
-    setSaving(false);
+  const registrarPago = (pago) => {
+    const detalle = `${getUserName(pago.fromUser, membersInfo)} le pagó ${pesos(pago.amount)} a ${getUserName(pago.toUser, membersInfo)}`;
+    if (window.confirm(`¿Confirmás que ${detalle}?`)) onSaldarDeudas(pago);
   };
 
   const handleSyncNow = async () => {
@@ -157,8 +134,7 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
         cantidad: i.qty,
         unidad: i.unit,
         precioTotal: i.precioTotal,
-        [currentName]: Math.round(i.byMember[currentUid] || 0),
-        [otherName]: Math.round(i.byMember[otherUid] || 0),
+        ...Object.fromEntries(members.map(uid => [getUserName(uid, membersInfo), Math.round(i.byMember[uid] || 0)])),
         tipo: i.shared ? 'Compartido' : 'Exclusivo'
       }));
 
@@ -171,7 +147,7 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
       }));
 
       const summary = {
-        totalGastado: balances.summary ? (balances.summary.currentPaid || 0) + (balances.summary.otherPaid || 0) : 0,
+        totalGastado: monthlySummary.total.general,
         balanceNeto: balances.net.amount || 0,
         fechaActualizacion: new Date().toISOString()
       };
@@ -189,11 +165,11 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
   };
 
   const handleExportPurchases = () => {
-    const headers = ['Fecha', 'Comercio', 'Comprador', 'Producto', 'Cant.', 'Precio Total', `${currentName} Paga`, `${otherName} Paga`, 'Tipo'];
+    const headers = ['Fecha', 'Comercio', 'Comprador', 'Producto', 'Cant.', 'Precio Total', ...members.map(uid => `${getUserName(uid, membersInfo)} paga`), 'Tipo'];
     const rows = filteredItems.map(i => [
       i.fecha, i.comercio, getUserName(i.quien, membersInfo),
       i.nombre, `${i.qty} ${i.unit}`, i.precioTotal,
-      Math.round(i.byMember[currentUid] || 0), Math.round(i.byMember[otherUid] || 0),
+      ...members.map(uid => Math.round(i.byMember[uid] || 0)),
       i.shared ? 'Compartido' : 'Exclusivo'
     ]);
     const csv = toCSV(headers, rows);
@@ -219,7 +195,7 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
 
   const handleOpenSheet = () => {
     const url = sheetUrl || house?.sheetUrl;
-    if (url) window.open(url, '_blank');
+    if (url) window.open(url, '_blank', 'noopener');
     else showToast('⚠️ Configurá la URL de tu Google Sheet primero', 'info');
   };
 
@@ -236,19 +212,19 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
         <div className="card">
           <div className="card-title">Balance por miembro</div>
           <div style={{ display: 'grid', gap: '12px', marginTop: '12px' }}>
-            {(balances.members || members.map(uid => ({ uid, name: getUserName(uid, membersInfo), paid: 0, shouldPay: 0, net: 0 }))).map(m => {
+            {balances.members.map(m => {
               const netAmount = m.net || 0;
               return (
                 <div key={m.uid} className="flex-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: '14px' }}>{m.name || getUserName(m.uid, membersInfo)}</div>
                     <div style={{ fontSize: '12px', color: 'var(--text3)' }}>
-                      Pagó: ${Math.round(m.paid || 0).toLocaleString('es-AR')} · Debe pagar: ${Math.round(m.shouldPay || 0).toLocaleString('es-AR')}
+                      Pagó: ${Math.round(m.paid || 0).toLocaleString('es-AR')} · Le corresponde: ${Math.round(m.shouldPay || 0).toLocaleString('es-AR')}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontWeight: 700, fontSize: '16px', color: netAmount === 0 ? 'var(--text2)' : netAmount > 0 ? 'var(--green)' : 'var(--red)' }}>
-                      {netAmount > 0 ? '+' : ''}${Math.round(netAmount).toLocaleString('es-AR')}
+                      {netAmount > 0 ? '+' : netAmount < 0 ? '−' : ''}{pesos(Math.abs(netAmount))}
                     </div>
                     <div style={{ fontSize: '11px', color: 'var(--text3)' }}>
                       {netAmount === 0 ? 'Saldado' : netAmount > 0 ? 'Saldo a favor' : 'Saldo en contra'}
@@ -258,21 +234,17 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
               );
             })}
           </div>
-          <hr className="sep" />
-          <div className="flex-between">
-            <div>
-              {balances.net.amount > 0 && (
-                <div style={{ fontSize: '13px', color: 'var(--text2)' }}>
-                  {getUserName(balances.net.fromUser, membersInfo)} debe ${Math.round(balances.net.amount).toLocaleString('es-AR')} a {getUserName(balances.net.toUser, membersInfo)}
+          {balances.pagos.length > 0 && (
+            <div className="mt-16">
+              <div className="card-title mb-8">Para quedar a mano</div>
+              {balances.pagos.map(p => (
+                <div key={`${p.fromUser}-${p.toUser}`} className="flex-between pago">
+                  <span>{getUserName(p.fromUser, membersInfo)} → {getUserName(p.toUser, membersInfo)}: <strong>{pesos(p.amount)}</strong></span>
+                  <button className="btn btn-sm btn-primary" onClick={() => registrarPago(p)}>Registrar pago</button>
                 </div>
-              )}
+              ))}
             </div>
-            {balances.net.amount > 0 && (
-              <button className="btn btn-sm btn-primary" onClick={onSaldarDeudas}>
-                💰 Saldar deuda
-              </button>
-            )}
-          </div>
+          )}
         </div>
 
         <div className="card">
@@ -312,13 +284,15 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
         </div>
       </div>
 
+      <Presupuesto key={house.id} purchases={purchases} house={house} mes={monthFilter} onMes={setMonthFilter} onUpdateHouse={onUpdateHouse} />
+
       <AdBanner />
 
       <div className="card">
         <div className="flex-between mb-16">
-          <div className="card-title">Desglose individual de gastos por producto</div>
+          <div className="card-title">Desglose por producto · {monthFilter}</div>
           <button className="btn btn-ghost btn-sm" onClick={() => setSheetsOpen(true)}>
-            📊 Google Sheets
+            📊 Exportar
           </button>
         </div>
         <div className="table-wrap" style={{ maxHeight: '400px', overflowY: 'auto' }}>
@@ -335,7 +309,7 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
               </tr>
             </thead>
             <tbody>
-              {allItems.map(item => (
+              {filteredItems.map(item => (
                 <tr key={item.id}>
                   <td>
                     <div className="product-name">{item.nombre}</div>
@@ -357,10 +331,10 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
                   </td>
                 </tr>
               ))}
-              {allItems.length === 0 && (
+              {filteredItems.length === 0 && (
                 <tr>
                   <td colSpan={3 + members.length} style={{ textAlign: 'center', color: 'var(--text3)', padding: '20px' }}>
-                    No hay compras registradas para mostrar.
+                    No hay compras en este mes.
                   </td>
                 </tr>
               )}
@@ -400,14 +374,14 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, showToast,
                 <div className="flex-between">
                   <span style={{ color: 'var(--text2)' }}>Total gastado</span>
                   <span style={{ fontWeight: 700, color: 'var(--accent)' }}>
-                    ${monthlySummary.total.general.toLocaleString('es-AR')}
+                    {pesos(monthlySummary.total.general)}
                   </span>
                 </div>
                 {members.map(uid => (
                   <div key={uid} className="flex-between">
                     <span style={{ color: 'var(--text2)' }}>Pagó <b>{getUserName(uid, membersInfo)}</b></span>
                     <span style={{ color: uid === currentUid ? 'var(--accent)' : 'var(--accent2)' }}>
-                      ${(monthlySummary.total.membersPaid[uid] || 0).toLocaleString('es-AR')}
+                      {pesos(monthlySummary.total.membersPaid[uid])}
                     </span>
                   </div>
                 ))}

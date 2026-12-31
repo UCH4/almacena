@@ -1,37 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { requestPermission, subscribeUser, unsubscribeUser, saveSubscriptionToFirestore, sendTestPush } from '../services/pushNotifications';
-import { dbProvider } from '../db/dbProvider';
+import { dbProvider, isFirebaseActive } from '../db/dbProvider';
 
 export default function Notificaciones({ notifications, onMarkAllRead, house, user }) {
-  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(() =>
+    'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('alacena_push') !== 'no');
   const [pushStatus, setPushStatus] = useState('');
 
-  useEffect(() => {
-    if ('Notification' in window && Notification.permission === 'granted') {
-      setPushEnabled(true);
-    }
-  }, []);
-
   const handleTogglePush = async () => {
-    if (pushEnabled) {
-      await unsubscribeUser();
-      setPushEnabled(false);
-      setPushStatus('Notificaciones push desactivadas');
-    } else {
-      const permission = await requestPermission();
-      if (permission === 'granted') {
-        const sub = await subscribeUser();
-        if (sub) {
-          setPushEnabled(true);
-          setPushStatus('✅ Notificaciones push activadas');
-          await saveSubscriptionToFirestore(sub, dbProvider, house?.id, user?.uid);
-          await sendTestPush(sub);
-        }
-      } else {
-        setPushStatus('❌ Permiso denegado. Activá las notificaciones desde la configuración del navegador.');
+    try {
+      if (pushEnabled) {
+        await unsubscribeUser();
+        localStorage.setItem('alacena_push', 'no');
+        setPushEnabled(false);
+        setPushStatus('Avisos desactivados en este dispositivo');
+        return;
       }
+      if (await requestPermission() !== 'granted') {
+        setPushStatus('❌ No hay permiso. En iPhone, primero agregá la app a la pantalla de inicio. En otros equipos, habilitalo en la configuración del navegador.');
+        return;
+      }
+      const sub = await subscribeUser();
+      if (!sub) throw new Error('este navegador no admite avisos.');
+      localStorage.setItem('alacena_push', 'si');
+      setPushEnabled(true);
+      await saveSubscriptionToFirestore(sub, dbProvider, house.id, user.uid);
+      await sendTestPush(sub);
+      setPushStatus('✅ Avisos activados. Te mandamos uno de prueba.');
+    } catch (e) {
+      setPushStatus(`❌ No se pudo completar: ${e.message}`);
     }
-    setTimeout(() => setPushStatus(''), 4000);
   };
 
   return (
@@ -49,14 +47,14 @@ export default function Notificaciones({ notifications, onMarkAllRead, house, us
       </div>
 
       {/* CONFIGURACIÓN PUSH */}
-      <div className="card mb-16" style={{ padding: '16px' }}>
+      {isFirebaseActive && <div className="card mb-16" style={{ padding: '16px' }}>
         <div className="flex-between">
           <div>
             <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '4px' }}>
               📡 Notificaciones push
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text2)' }}>
-              Recibí alertas incluso cuando la app está cerrada
+              Habilitá este dispositivo para recibir avisos con la app cerrada
             </div>
           </div>
           <button
@@ -71,7 +69,7 @@ export default function Notificaciones({ notifications, onMarkAllRead, house, us
             {pushStatus}
           </div>
         )}
-      </div>
+      </div>}
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {notifications.map(n => (

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   computePurchaseDelta,
-  applyDelta,
+  incrementosDeSaldo,
+  calcularSaldosMensuales,
   computeFullBalanceFromPurchases,
   computeNetBalance
 } from '../balance';
@@ -37,16 +38,23 @@ describe('computePurchaseDelta', () => {
     expect(computePurchaseDelta(makePurchase({ estado: 'pendiente' }))).toBeNull();
   });
 
-  it('maneja settlement', () => {
-    const delta = computePurchaseDelta({
-      isSettlement: true,
-      quien: uid1,
-      total: 500,
-      items: []
-    });
+  it('un pago mueve la deuda del pagador y el crédito del receptor', () => {
+    const delta = computePurchaseDelta({ isSettlement: true, quien: uid1, destinatario: uid2, total: 500, items: [] });
     expect(delta.totalSpent).toBe(0);
-    expect(delta.byMember[uid1].settlementsOut).toBe(500);
-    expect(delta.byMember[uid1].paid).toBe(500);
+    expect(delta.byMember[uid1]).toMatchObject({ paid: 0, settlementsOut: 500 });
+    expect(delta.byMember[uid2]).toMatchObject({ settlementsIn: 500 });
+  });
+
+  it('deduce el receptor en pagos viejos y omite los ambiguos', () => {
+    const viejo = { isSettlement: true, quien: uid1, total: 500, items: [{ nombre: 'Pago de deuda neto (Ana -> Caro)' }] };
+    expect(computePurchaseDelta(viejo, members).byMember[uid2].settlementsIn).toBe(500);
+    const tres = [...members, 'uid-3'];
+    expect(computePurchaseDelta(viejo, tres)).toBeNull();
+    expect(computePurchaseDelta(viejo, tres, { 'uid-3': { name: 'Caro' } }).byMember['uid-3'].settlementsIn).toBe(500);
+  });
+
+  it('un pago anulado no cuenta', () => {
+    expect(computePurchaseDelta({ isSettlement: true, quien: uid1, destinatario: uid2, total: 500, estado: 'anulada' })).toBeNull();
   });
 
   it('maneja items sin consumidores', () => {
@@ -66,25 +74,42 @@ describe('computePurchaseDelta', () => {
   });
 });
 
-describe('applyDelta', () => {
-  it('mergea delta en monthlyBalances vacío', () => {
-    const delta = computePurchaseDelta(makePurchase());
-    const result = applyDelta({}, '2026-06', delta);
-    expect(result['2026-06'].totalSpent).toBe(1000);
-    expect(result['2026-06'].byMember[uid1].paid).toBe(1000);
+const aplicar = (saldos, incrementos) => {
+  const copia = structuredClone(saldos);
+  incrementos.forEach(({ ruta, valor }) => {
+    let nodo = copia;
+    ruta.slice(0, -1).forEach(k => { nodo = nodo[k] ||= {}; });
+    const campo = ruta[ruta.length - 1];
+    nodo[campo] = Math.round(((nodo[campo] || 0) + valor) * 100) / 100;
+  });
+  return copia;
+};
+
+describe('incrementosDeSaldo', () => {
+  const original = makePurchase();
+  const base = calcularSaldosMensuales([original], members);
+
+  it('confirmar una pendiente impacta igual que cargarla confirmada', () => {
+    const inc = incrementosDeSaldo({ ...original, estado: 'pendiente' }, original, members);
+    expect(aplicar({}, inc)).toEqual(base);
   });
 
-  it('acumula en mes existente', () => {
-    const existing = {
-      '2026-06': {
-        totalSpent: 500,
-        byMember: { [uid1]: { paid: 500, shouldPay: 200, settlementsOut: 0, settlementsIn: 0 } }
-      }
-    };
-    const delta = computePurchaseDelta(makePurchase());
-    const result = applyDelta(existing, '2026-06', delta);
-    expect(result['2026-06'].totalSpent).toBe(1500);
-    expect(result['2026-06'].byMember[uid1].paid).toBe(1500);
+  it('editar mes, pagador y total equivale a recalcular', () => {
+    const editada = { ...original, fecha: '01/07/2026', quien: uid2, total: 700, items: [original.items[1], { ...original.items[1], precio: 300 }] };
+    const guardado = aplicar(base, incrementosDeSaldo(original, editada, members));
+    expect(computeNetBalance(computeFullBalanceFromPurchases([editada], members), uid1, members).memberBalances[uid1].net).toBe(-700);
+    expect(guardado['2026-06'].byMember[uid1]).toMatchObject({ paid: 0, shouldPay: 0 });
+    expect(guardado['2026-07']).toMatchObject({ totalSpent: 700, byMember: { [uid2]: { paid: 700 }, [uid1]: { shouldPay: 700 } } });
+  });
+
+  it('anular deshace todo, y anular dos veces no hace nada', () => {
+    const anulada = { ...original, estado: 'anulada' };
+    expect(aplicar(base, incrementosDeSaldo(original, anulada, members))['2026-06'].totalSpent).toBe(0);
+    expect(incrementosDeSaldo(anulada, anulada, members)).toEqual([]);
+  });
+
+  it('agrupa fechas viejas sin ceros en el mes correcto', () => {
+    expect(Object.keys(calcularSaldosMensuales([makePurchase({ fecha: '5/6/2026' })], members))).toEqual(['2026-06']);
   });
 });
 
@@ -148,5 +173,19 @@ describe('computeNetBalance', () => {
     expect(result.net.fromUser).toBeTruthy();
     expect(result.net.toUser).toBeTruthy();
     expect(result.memberBalances[uid1].net).toBe(400);
+  });
+
+  it('saldar los pagos propuestos deja a todos en cero', () => {
+    const tres = [uid1, uid2, 'uid-3'];
+    const compras = [
+      makePurchase({ quien: uid1, total: 900, items: [{ nombre: 'A', qty: 1, precio: 900, consumidores: tres }] }),
+      makePurchase({ quien: uid2, total: 300, items: [{ nombre: 'B', qty: 1, precio: 300, consumidores: ['uid-3'] }] })
+    ];
+    const antes = computeNetBalance(computeFullBalanceFromPurchases(compras, tres), uid1, tres);
+    expect(antes.pagos.length).toBeGreaterThan(0);
+    const pagos = antes.pagos.map(p => ({ isSettlement: true, estado: 'confirmada', fecha: '20/06/2026', quien: p.fromUser, destinatario: p.toUser, total: p.amount, items: [] }));
+    const despues = computeNetBalance(computeFullBalanceFromPurchases([...compras, ...pagos], tres), uid1, tres);
+    expect(Object.values(despues.memberBalances).map(m => m.net)).toEqual([0, 0, 0]);
+    expect(despues.net.amount).toBe(0);
   });
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Sidebar from './components/Sidebar';
 import MobileTabs from './components/MobileTabs';
 import Login from './components/Login';
@@ -11,16 +11,24 @@ import Gastos from './pages/Gastos';
 import Recetas from './pages/Recetas';
 import Notificaciones from './pages/Notificaciones';
 import Actividad from './pages/Actividad';
+import Lista from './pages/Lista';
+import Mas from './pages/Mas';
+import Ayuda from './pages/Ayuda';
 import UpdateBanner from './components/UpdateBanner';
 import ErrorBoundary from './components/ErrorBoundary';
 import ConnectivityIndicator from './components/ConnectivityIndicator';
-import { dbProvider } from './db/dbProvider';
+import { dbProvider, isFirebaseActive } from './db/dbProvider';
+import { modoLocalElegido } from './db/modo';
+import { getUserName } from './services/nombres';
+import { pesos } from './services/dinero';
+import { reportarError } from './services/errores';
 import { useToast } from './hooks/useToast';
 import { useAuth } from './hooks/useAuth';
 import { useHouse } from './hooks/useHouse';
 import { useDataSync } from './hooks/useDataSync';
 import { useBalances } from './hooks/useBalances';
 import { usePushInit } from './hooks/usePushInit';
+import { useImportador, tomarCompartidos } from './hooks/useImportador';
 
 export default function App() {
   const [activePage, setActivePage] = useState('dashboard');
@@ -29,10 +37,22 @@ export default function App() {
 
   const { toasts, showToast } = useToast();
   const { user, setUser, loadingAuth, loginError, handleLogin, handleLogout } = useAuth(showToast);
-  const { house, setHouse, userHouses, inviteCode, handleCreateHouse, handleCloseInviteModal, handleJoinHouse, handleLeaveHouse, handleSwitchHouse } = useHouse(user, showToast);
-  const { purchases, products, notifications } = useDataSync(house?.id, showToast);
-  const { balances } = useBalances(house, purchases, user?.uid);
+  const { house, setHouse, userHouses, inviteCode, cargandoCasa, handleCreateHouse, handleCloseInviteModal, handleJoinHouse, handleLeaveHouse, handleSwitchHouse } = useHouse(user, showToast);
+  const { purchases, products, notifications } = useDataSync(house?.id, setHouse);
+  const balances = useBalances(house, purchases, user?.uid);
   usePushInit(house?.id, user?.uid);
+  const importador = useImportador({ house, user, purchases });
+  const { importar } = importador;
+
+  const listo = Boolean(user?.nickname && house);
+  useEffect(() => {
+    if (!listo) return;
+    tomarCompartidos().then(archivos => {
+      if (!archivos.length) return;
+      setActivePage('compras');
+      importar(archivos);
+    }).catch(e => console.error('Archivos compartidos:', e));
+  }, [listo, importar]);
 
   const handleSaveProfile = async (nickname, emoji, birthDate) => {
     if (!user) return;
@@ -56,123 +76,51 @@ export default function App() {
     showToast(`✅ Perfil guardado como ${emoji} ${nickname}${ageText}`, 'success');
   };
 
-  const handleConfirmPurchase = async (purchaseData) => {
+  /** Ejecuta una escritura y avisa el resultado. Devuelve si salió bien. */
+  const intentar = async (accion, exito) => {
     try {
-      await dbProvider.addPurchase(house.id, purchaseData);
-      showToast(`✅ Compra de $${purchaseData.total.toLocaleString('es-AR')} cargada`, 'success');
+      await accion();
+      if (exito) showToast(exito, 'success');
+      return true;
     } catch (err) {
-      showToast('❌ Error al guardar la compra', 'error');
-    }
-  };
-
-  const handleEditPurchase = async (purchaseId, data) => {
-    try {
-      await dbProvider.updatePurchase(house.id, purchaseId, data);
-      showToast('✅ Compra actualizada', 'success');
-    } catch (err) {
-      showToast(`❌ Error al editar compra: ${err.message}`, 'error');
-    }
-  };
-
-  const handleDeletePurchase = async (purchaseId) => {
-    try {
-      await dbProvider.deletePurchase(house.id, purchaseId);
-      showToast('✅ Compra anulada', 'success');
-    } catch (err) {
-      showToast(`❌ Error al anular compra: ${err.message}`, 'error');
-    }
-  };
-
-  const handleConsumeProduct = async (id, amount) => {
-    try {
-      await dbProvider.consumeProduct(house.id, id, amount);
-      showToast('📦 Stock actualizado', 'success');
-    } catch (err) {
+      console.error(err);
+      reportarError('accion', err);
       showToast(`❌ ${err.message}`, 'error');
+      return false;
     }
   };
 
-  const handleConsumeMultiple = async (consumptions) => {
-    try {
-      await dbProvider.consumeMultipleProducts(house.id, consumptions);
-      showToast('🍳 Ingredientes descontados del stock', 'success');
-    } catch (err) {
-      showToast(`❌ Error al descontar ingredientes: ${err.message}`, 'error');
-    }
+  // Los errores los muestra el editor, que sigue abierto con lo cargado.
+  const handleGuardarCompra = async (id, datos) => {
+    if (id) await dbProvider.updatePurchase(house.id, id, datos);
+    else await dbProvider.addPurchase(house.id, datos);
+    showToast(`✅ Compra de ${pesos(datos.total)} guardada`, 'success');
   };
 
-  const handleAddProduct = async (productData) => {
-    try {
-      await dbProvider.addProduct(house.id, productData);
-      showToast(`✅ Producto "${productData.nombre}" creado`, 'success');
-    } catch (err) {
-      showToast('❌ Error al crear producto', 'error');
-    }
+  const handleDeletePurchase = (id) => intentar(() => dbProvider.deletePurchase(house.id, id), '✅ Anulada');
+  const handleConsumeProduct = (id, amount) => intentar(() => dbProvider.consumeProduct(house.id, id, amount), '📦 Stock actualizado');
+  const handleConsumeMultiple = (consumos) => intentar(() => dbProvider.consumeMultipleProducts(house.id, consumos), '🍳 Ingredientes descontados del stock');
+  const handleAddProduct = (datos) => intentar(() => dbProvider.addProduct(house.id, datos), `✅ Producto "${datos.nombre}" creado`);
+  const handleEditProduct = (id, datos) => intentar(() => dbProvider.updateProduct(house.id, id, datos), '✅ Producto actualizado');
+  const handleDeleteProduct = (id) => intentar(() => dbProvider.deleteProduct(house.id, id), '✅ Producto eliminado');
+  // Queda en el perfil privado, no en la casa: es información de salud.
+  const handleGuardarAlimentacion = (alimentacion) => {
+    setUser(prev => ({ ...prev, alimentacion }));
+    return intentar(() => dbProvider.saveUserProfile(user.uid, { alimentacion }));
   };
-
-  const handleEditProduct = async (productId, data) => {
-    try {
-      await dbProvider.updateProduct(house.id, productId, data);
-      showToast('✅ Producto actualizado', 'success');
-    } catch (err) {
-      showToast(`❌ Error al editar producto: ${err.message}`, 'error');
-    }
-  };
-
-  const handleDeleteProduct = async (productId) => {
-    try {
-      await dbProvider.deleteProduct(house.id, productId);
-      showToast('✅ Producto eliminado', 'success');
-    } catch (err) {
-      showToast(`❌ Error al eliminar producto: ${err.message}`, 'error');
-    }
-  };
-
-  const handleSaldarDeudas = async () => {
-    try {
-      const payerUid = balances.net.fromUser;
-      const receiverUid = balances.net.toUser;
-      if (!payerUid || !receiverUid) {
-        showToast('⚠️ No hay deudas que saldar', 'info');
-        return;
-      }
-      const payerName = payerUid === user.uid ? user.displayName : (house.membersInfo[payerUid]?.name || 'Miembro');
-      const receiverName = receiverUid === user.uid ? user.displayName : (house.membersInfo[receiverUid]?.name || 'Miembro');
-      await dbProvider.saldarDeudas(house.id, balances.net.amount, payerUid, receiverUid, payerName, receiverName);
-      showToast('✅ Balance liquidado exitosamente', 'success');
-    } catch (err) {
-      showToast('❌ Error al saldar deudas', 'error');
-    }
-  };
-
-  const handleMarkAllRead = async () => {
-    try {
-      await dbProvider.markNotificationsRead(house.id, notifications);
-      showToast('✅ Notificaciones marcadas como leídas', 'success');
-    } catch (err) {
-      showToast('❌ Error al marcar notificaciones', 'error');
-    }
-  };
-
-  const handleUpdateCategories = async (newCategories) => {
-    try {
-      await dbProvider.updateHouseCategories(house.id, newCategories);
-      setHouse(prev => ({ ...prev, categories: newCategories }));
-      showToast('✅ Categorías del hogar actualizadas', 'success');
-    } catch (err) {
-      showToast('❌ Error al actualizar categorías', 'error');
-    }
-  };
-
-  const handleUpdateMealPlan = async (newMealPlan) => {
-    try {
-      await dbProvider.saveMealPlan(house.id, newMealPlan);
-      setHouse(prev => ({ ...prev, mealPlan: newMealPlan }));
-      showToast('📅 Plan alimentario semanal guardado en Firestore', 'success');
-    } catch (err) {
-      showToast('❌ Error al guardar plan alimentario', 'error');
-    }
-  };
+  const handleVencimientos = (lista) => intentar(
+    () => Promise.all(lista.map(({ id, vence }) => dbProvider.updateProduct(house.id, id, { nombre: products.find(p => p.id === id).nombre, vence }))),
+    lista.length === 1 ? '📅 Vencimiento guardado' : `📅 ${lista.length} vencimientos guardados`
+  );
+  const handleMarkAllRead = () => intentar(() => dbProvider.markNotificationsRead(house.id, notifications), '✅ Avisos marcados como leídos');
+  const handleUpdateCategories = (cats) => intentar(() => dbProvider.updateHouseCategories(house.id, cats), '✅ Categorías actualizadas');
+  const handleUpdateHouse = (cambios, exito) => intentar(() => dbProvider.updateHouseFields(house.id, cambios), exito);
+  const handleSaldarDeudas = (pago) => intentar(
+    () => dbProvider.saldarDeudas(house.id, pago, {
+      de: getUserName(pago.fromUser, house.membersInfo), a: getUserName(pago.toUser, house.membersInfo)
+    }),
+    '✅ Pago registrado'
+  );
 
   const handleViewPurchaseDetail = (purchase) => {
     setSelectedPurchase(purchase);
@@ -184,19 +132,19 @@ export default function App() {
     setIsDetailOpen(false);
   };
 
-  if (loadingAuth) {
+  if (loadingAuth || (user && cargandoCasa)) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', background: 'var(--bg)', color: 'var(--text2)' }}>
         <div className="ai-thinking">
           <div className="dots"><div className="dot"></div><div className="dot"></div><div className="dot"></div></div>
-          <span>Cargando perfil de AlacenaApp...</span>
+          <span>Abriendo tu alacena…</span>
         </div>
       </div>
     );
   }
 
   if (!user) {
-    return <Login onLogin={handleLogin} error={loginError} />;
+    return <Login onLogin={isFirebaseActive ? handleLogin : null} error={loginError} />;
   }
 
   if (!user.nickname) {
@@ -220,6 +168,8 @@ export default function App() {
     );
   }
 
+  const modoLocal = !isFirebaseActive;
+  const puedeSalir = isFirebaseActive || modoLocalElegido();
   const unreadNotifs = notifications.filter(n => !n.leida).length;
   const pendingPurchases = purchases.filter(p => p.estado === 'pendiente').length;
 
@@ -237,18 +187,19 @@ export default function App() {
         inviteCode={house?.inviteCode}
         onCopyInvite={() => { navigator.clipboard?.writeText(house?.inviteCode || ''); showToast('📋 Código copiado', 'success'); }}
         house={house}
-        onLeaveHouse={handleLeaveHouse}
+        onLeaveHouse={modoLocal ? null : handleLeaveHouse}
         user={user}
         userHouses={userHouses}
         onSwitchHouse={handleSwitchHouse}
-        onJoinHouse={handleJoinHouse}
-        onLogout={handleLogout}
+        onJoinHouse={modoLocal ? null : handleJoinHouse}
+        onLogout={puedeSalir ? handleLogout : null}
       />
 
       <MobileTabs
         activePage={activePage}
         setActivePage={setActivePage}
         pendingPurchases={pendingPurchases}
+        unreadNotifs={unreadNotifs}
       />
 
       <main>
@@ -259,7 +210,6 @@ export default function App() {
             balances={balances}
             onOpenNewPurchase={() => setActivePage('compras')}
             onViewPurchaseDetail={handleViewPurchaseDetail}
-            activePage={activePage}
             setActivePage={setActivePage}
             house={house}
             user={user}
@@ -268,8 +218,9 @@ export default function App() {
         {activePage === 'compras' && (
           <Compras
             purchases={purchases}
-            onAddPurchase={handleConfirmPurchase}
-            onEditPurchase={handleEditPurchase}
+            onGuardarCompra={handleGuardarCompra}
+            importador={importador}
+            modoLocal={modoLocal}
             onDeletePurchase={handleDeletePurchase}
             onViewPurchaseDetail={handleViewPurchaseDetail}
             house={house}
@@ -284,7 +235,10 @@ export default function App() {
             onDeleteProduct={handleDeleteProduct}
             onConsumeProduct={handleConsumeProduct}
             house={house}
+            onReponer={(id, n) => intentar(() => dbProvider.reponerProducto(house.id, id, n))}
+            onVencimientos={handleVencimientos}
             onUpdateCategories={handleUpdateCategories}
+            onUpdateHouse={handleUpdateHouse}
           />
         )}
         {activePage === 'gastos' && (
@@ -293,6 +247,7 @@ export default function App() {
             products={products}
             balances={balances}
             onSaldarDeudas={handleSaldarDeudas}
+            onUpdateHouse={handleUpdateHouse}
             showToast={showToast}
             house={house}
             user={user}
@@ -304,7 +259,10 @@ export default function App() {
             onConsumeMultiple={handleConsumeMultiple}
             showToast={showToast}
             house={house}
-            onUpdateMealPlan={handleUpdateMealPlan}
+            user={user}
+            onUpdateHouse={handleUpdateHouse}
+            onGuardarAlimentacion={handleGuardarAlimentacion}
+            onUpdateMealPlan={(plan) => handleUpdateHouse([[['mealPlan'], plan]])}
           />
         )}
         {activePage === 'notificaciones' && (
@@ -318,6 +276,26 @@ export default function App() {
         {activePage === 'actividad' && (
           <Actividad house={house} />
         )}
+        {activePage === 'lista' && (
+          <Lista house={house} products={products} onUpdateHouse={handleUpdateHouse} showToast={showToast} />
+        )}
+        {activePage === 'mas' && (
+          <Mas
+            house={house}
+            user={user}
+            userHouses={userHouses}
+            unreadNotifs={unreadNotifs}
+            modoLocal={modoLocal}
+            setActivePage={setActivePage}
+            intentar={intentar}
+            showToast={showToast}
+            onSwitchHouse={handleSwitchHouse}
+            onJoinHouse={handleJoinHouse}
+            onLeaveHouse={handleLeaveHouse}
+            onLogout={puedeSalir ? handleLogout : null}
+          />
+        )}
+        {activePage === 'ayuda' && <Ayuda modoLocal={modoLocal} />}
       </main>
 
       <div id="toasts" aria-live="polite">
@@ -376,16 +354,16 @@ export default function App() {
             <div className="modal-body">
               <div className="flex-between mb-16">
                 <span className={`badge ${selectedPurchase.quien === user.uid ? 'badge-blue' : 'badge-purple'}`}>
-                  Pagado por {(house.membersInfo[selectedPurchase.quien]?.emoji || '') + (house.membersInfo[selectedPurchase.quien]?.name || 'Miembro')}
+                  Pagó {getUserName(selectedPurchase.quien, house.membersInfo)}
                 </span>
                 <span style={{ fontSize: '16px', fontWeight: 700 }}>
-                  Total: ${selectedPurchase.total.toLocaleString('es-AR')}
+                  Total: {pesos(selectedPurchase.total)}
                 </span>
               </div>
 
               {selectedPurchase.isSettlement ? (
                 <div style={{ color: 'var(--text2)', fontSize: '14px', padding: '10px 0', textAlign: 'center' }}>
-                  Esta transacción corresponde a un pago de liquidación directa para saldar el balance pendiente.
+                  {selectedPurchase.items[0]?.nombre}
                 </div>
               ) : (
                 <>
@@ -402,23 +380,20 @@ export default function App() {
                       <tbody>
                         {selectedPurchase.items.map((item, idx) => {
                           const cost = item.precio * item.qty;
-                          const hasCurrent = item.consumidores.includes(user.uid);
-                          const otherUid = house.members.find(uid => uid !== user.uid);
-                          const hasOther = otherUid ? item.consumidores.includes(otherUid) : false;
-                          const isShared = item.shared || (hasCurrent && hasOther);
+                          const isShared = item.consumidores.length > 1;
                           return (
                             <tr key={idx}>
                               <td>
                                 <div className="product-name">{item.nombre}</div>
                                 <div style={{ fontSize: '11px', color: 'var(--text3)' }}>
-                                  Consumidores: {item.consumidores.map(uid => (house.membersInfo[uid]?.emoji || '') + (house.membersInfo[uid]?.name || 'Miembro')).join(', ')}
+                                  Consumidores: {item.consumidores.map(uid => getUserName(uid, house.membersInfo)).join(', ')}
                                 </div>
                               </td>
                               <td>{item.qty} {item.unit}</td>
-                              <td>${cost.toLocaleString('es-AR')}</td>
+                              <td>{pesos(cost)}</td>
                               <td>
                                 <span className={`badge ${isShared ? 'badge-green' : 'badge-orange'}`}>
-                                  {isShared ? '50/50 compartido' : 'Consumo exclusivo'}
+                                  {isShared ? `Entre ${item.consumidores.length}` : 'Individual'}
                                 </span>
                               </td>
                             </tr>
@@ -432,19 +407,17 @@ export default function App() {
                     <div className="card" style={{ background: 'var(--surface2)', padding: '14px' }}>
                       <div style={{ fontSize: '12px', color: 'var(--text3)' }}>Gastos compartidos en esta compra</div>
                       <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--green)', marginTop: '4px' }}>
-                        ${selectedPurchase.items
-                          .filter(i => { const c = i.consumidores || []; return i.shared || (c.includes(user.uid) && c.some(uid => uid !== user.uid)); })
-                          .reduce((acc, i) => acc + (i.precio * i.qty), 0)
-                          .toLocaleString('es-AR')}
+                        {pesos(selectedPurchase.items
+                          .filter(i => i.consumidores.length > 1)
+                          .reduce((acc, i) => acc + (i.precio * i.qty), 0))}
                       </div>
                     </div>
                     <div className="card" style={{ background: 'var(--surface2)', padding: '14px' }}>
                       <div style={{ fontSize: '12px', color: 'var(--text3)' }}>Gastos exclusivos en esta compra</div>
                       <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--orange)', marginTop: '4px' }}>
-                        ${selectedPurchase.items
-                          .filter(i => { const c = i.consumidores || []; return !i.shared && !(c.includes(user.uid) && c.some(uid => uid !== user.uid)); })
-                          .reduce((acc, i) => acc + (i.precio * i.qty), 0)
-                          .toLocaleString('es-AR')}
+                        {pesos(selectedPurchase.items
+                          .filter(i => i.consumidores.length <= 1)
+                          .reduce((acc, i) => acc + (i.precio * i.qty), 0))}
                       </div>
                     </div>
                   </div>

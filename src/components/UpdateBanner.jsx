@@ -24,7 +24,7 @@ export default function UpdateBanner() {
         left: '50%',
         transform: 'translateX(-50%)',
         zIndex: 9999,
-        background: 'var(--surface1)',
+        background: 'var(--surface)',
         border: '1px solid var(--accent)',
         borderRadius: '12px',
         padding: '12px 20px',

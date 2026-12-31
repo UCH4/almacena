@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 export default function Sidebar({ activePage, setActivePage, unreadNotifs, pendingPurchases, currentUser, userEmoji, inviteCode, onCopyInvite, house, onLeaveHouse, user, userHouses, onSwitchHouse, onJoinHouse, onLogout }) {
   const userCount = house?.members?.length || 2;
@@ -34,7 +34,7 @@ export default function Sidebar({ activePage, setActivePage, unreadNotifs, pendi
         className={`nav-item ${activePage === 'stock' ? 'active' : ''}`} 
         onClick={() => handleNavClick('stock')}
       >
-        <span className="icon">📦</span>Stock
+        <span className="icon">🧊</span>Heladera
       </button>
       <button 
         className={`nav-item ${activePage === 'gastos' ? 'active' : ''}`} 
@@ -42,13 +42,19 @@ export default function Sidebar({ activePage, setActivePage, unreadNotifs, pendi
       >
         <span className="icon">💸</span>Gastos & Deudas
       </button>
+      <button 
+        className={`nav-item ${activePage === 'lista' ? 'active' : ''}`} 
+        onClick={() => handleNavClick('lista')}
+      >
+        <span className="icon">📝</span>Lista de compras
+      </button>
 
       <div className="nav-section">Extras</div>
       <button 
         className={`nav-item ${activePage === 'recetas' ? 'active' : ''}`} 
         onClick={() => handleNavClick('recetas')}
       >
-        <span className="icon">🍽️</span>Recetas IA
+        <span className="icon">🍽️</span>Recetas
       </button>
       <button 
         className={`nav-item ${activePage === 'notificaciones' ? 'active' : ''}`} 
@@ -62,6 +68,18 @@ export default function Sidebar({ activePage, setActivePage, unreadNotifs, pendi
         onClick={() => handleNavClick('actividad')}
       >
         <span className="icon">📋</span>Actividad
+      </button>
+      <button 
+        className={`nav-item ${activePage === 'mas' ? 'active' : ''}`} 
+        onClick={() => handleNavClick('mas')}
+      >
+        <span className="icon">⚙️</span>Casa y ajustes
+      </button>
+      <button 
+        className={`nav-item ${activePage === 'ayuda' ? 'active' : ''}`} 
+        onClick={() => handleNavClick('ayuda')}
+      >
+        <span className="icon">❓</span>Ayuda
       </button>
 
       {inviteCode && (
@@ -124,7 +142,7 @@ export default function Sidebar({ activePage, setActivePage, unreadNotifs, pendi
                       await onJoinHouse(joinCode);
                       setShowJoinInput(false);
                       setJoinCode('');
-                    } catch (e) {
+                    } catch {
                       // toast shown by App
                     }
                     setJoining(false);

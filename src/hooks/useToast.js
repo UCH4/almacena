@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 
 export function useToast() {
   const [toasts, setToasts] = useState([]);
@@ -8,7 +8,7 @@ export function useToast() {
     setToasts(prev => [...prev, { id, msg, type }]);
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
-    }, 3500);
+    }, type === 'error' ? 7000 : 3500);
   }, []);
 
   return { toasts, showToast };
