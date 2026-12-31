@@ -1,9 +1,10 @@
 import {
-  collection, doc, setDoc, updateDoc, getDoc,
+  collection, doc, setDoc, getDoc, getDocs,
   query, where, orderBy, limit, onSnapshot, writeBatch, serverTimestamp
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { writeAuditEntry } from './audit';
+import { formatFecha } from '../../services/fechas';
 
 export function subscribeToNotifications(houseId, callback) {
   const q = query(
@@ -57,21 +58,11 @@ export async function markNotificationsRead(houseId, notifications, userMeta) {
 }
 
 export async function savePushSubscription(houseId, userId, subscription) {
-  try {
-    const subRef = doc(db, 'houses', houseId, 'pushSubscriptions', userId);
-    await setDoc(subRef, {
-      subscription,
-      userId,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-  } catch (e) {
-    console.error('Error guardando subscripción push:', e);
-  }
-}
-
-export async function saveMealPlan(houseId, mealPlan) {
-  const houseRef = doc(db, 'houses', houseId);
-  await updateDoc(houseRef, { mealPlan });
+  await setDoc(doc(db, 'houses', houseId, 'pushSubscriptions', userId), {
+    subscription,
+    userId,
+    updatedAt: serverTimestamp()
+  });
 }
 
 export async function checkAndCreateStockAlert(houseId, productId) {
@@ -97,7 +88,7 @@ export async function checkAndCreateStockAlert(houseId, productId) {
         icon: '⚠️',
         titulo: `Stock bajo: ${p.nombre}`,
         msg: `${stockText}. El mínimo configurado es ${p.minStock}.`,
-        time: 'Ahora mismo',
+        time: formatFecha(),
         leida: false,
         createdAt: serverTimestamp()
       });

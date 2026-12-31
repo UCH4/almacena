@@ -56,18 +56,27 @@ Collaborative household inventory, expense tracking, and cost-splitting PWA.
 
 ### ADR-3: Workers AI over Gemini
 - **Context:** Need AI-powered features (recipe suggestions, meal planning) at zero cost.
-- **Decision:** Workers AI (Llama 3.3 70B) as primary, Gemini 2.0 Flash as fallback via same proxy endpoint.
+- **Decision:** Workers AI (Llama 3.3 70B for text, Llama 4 Scout for vision) as primary, Gemini Flash as optional fallback via the same Worker.
 - **Trade-off:** Llama 70B has different response characteristics than Gemini; frontend formats prompts for both.
 
 ### ADR-4: Multi-member balance without schema migration
 - **Context:** Original schema used two hardcoded members (`T`, `S`). Needed to support N members.
 - **Decision:** The `consumidores` array always supported N members; only UI and balance calculation logic needed generalization.
-- **Trade-off:** Legacy `getBalances()` still hardcodes two users; use `computeFullBalanceFromPurchases()` for N-member support.
+- **Trade-off:** Stored balances are rebuilt once per house (`saldosVersion: 2`) because older versions computed settlements incorrectly.
 
 ### ADR-5: Invite code lookup via dedicated collection
 - **Context:** Security rules cannot do collection-group queries efficiently. Scanning all `houses` docs for an `inviteCode` field is expensive and insecure.
 - **Decision:** Dedicated `inviteCodes/{code}` collection with public read-for-authenticated-users rule. House document no longer needs to be readable by non-members.
 - **Trade-off:** Extra write on house creation (write to both `houses` and `inviteCodes`). At-most-once semantics acceptable for this operation.
+
+### ADR-6: Tickets confirm themselves only when the numbers add up
+- **Context:** Users want to upload several receipts at once without reviewing each one.
+- **Decision:** A receipt is confirmed automatically only if items minus discounts equal the printed total within $1, and date and store were read. Otherwise it stays `pendiente` and affects nothing. Digital PDFs are parsed on the device; photos go to the vision model, cross-checked with on-device OCR when they do not add up.
+- **Trade-off:** Some correct receipts will ask for review. See `specs/001-escaneo-tickets/research.md`.
+
+### ADR-7: Local mode without an account
+- **Decision:** `mockDb` implements the same interface as `firebaseDb` on `localStorage`. A backup file moves data to an account.
+- **Trade-off:** No AI and no sharing in this mode.
 
 ---
 
@@ -106,6 +115,9 @@ houses/{houseId}
   ├── sheetUrl: string?
   ├── webhookUrl: string?
   ├── mealPlan: object?
+  ├── presupuesto: { total, porCategoria }?
+  ├── listaCompras: { [id]: { nombre, listo, creado } }?
+  ├── saldosVersion: number
   └── createdAt: Timestamp
 
 houses/{houseId}/purchases/{purchaseId}
@@ -132,6 +144,8 @@ houses/{houseId}/products/{productId}
   ├── unit: string
   ├── stock: number
   ├── minStock: number
+  ├── vence: string?              ← nearest expiry, DD/MM/YYYY
+  ├── lugar: 'heladera' | 'freezer' | 'alacena'?
   ├── consumidores: string[]
   ├── _deleted: boolean?
   ├── _editedBy: { uid, displayName }?

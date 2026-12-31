@@ -1,5 +1,6 @@
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
+import { enviar } from './escritura';
 
 export async function getUserProfile(userId) {
   const docRef = doc(db, 'users', userId);
@@ -9,9 +10,9 @@ export async function getUserProfile(userId) {
 
 export async function saveUserProfile(userId, data) {
   const docRef = doc(db, 'users', userId);
-  await setDoc(docRef, {
+  await enviar(setDoc(docRef, {
     uid: userId,
     updatedAt: serverTimestamp(),
     ...data
-  }, { merge: true });
+  }, { merge: true }));
 }

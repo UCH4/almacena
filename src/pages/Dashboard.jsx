@@ -1,16 +1,14 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import AdBanner from '../components/AdBanner';
+import { emojiProducto } from '../services/emojis';
+import { porVencer } from '../services/vencimientos';
+import { getUserName } from '../services/nombres';
+import { claveMesActual, partesFecha } from '../services/fechas';
+import { comprasDelMes, gastoDelMes, avance } from '../services/gastos';
+import { pesos } from '../services/dinero';
 
 const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const CURRENT_MONTH_INDEX = new Date().getMonth();
-
-function getUserName(uid, membersInfo) {
-  if (!membersInfo || !uid) return uid;
-  const info = membersInfo[uid];
-  const name = info?.name || info?.displayName || uid;
-  const emoji = info?.emoji || '';
-  return emoji + name;
-}
 
 export default function Dashboard({ 
   purchases, 
@@ -18,7 +16,6 @@ export default function Dashboard({
   balances, 
   onOpenNewPurchase, 
   onViewPurchaseDetail, 
-  activePage, 
   setActivePage,
   house,
   user
@@ -32,8 +29,11 @@ export default function Dashboard({
   const currentUserName = getUserName(currentUserUid, membersInfo);
 
   const lowStockProducts = products.filter(p => p.stock <= p.minStock);
+  const porVencerCant = products.filter(p => porVencer(p)).length;
   const recentPurchases = purchases.slice(0, 3);
-  const currentMonthNum = (new Date().getMonth() + 1).toString().padStart(2, '0');
+  const delMes = comprasDelMes(purchases, claveMesActual());
+  const { total: gastadoMes } = gastoDelMes(purchases, claveMesActual());
+  const progreso = avance(gastadoMes, house.presupuesto?.total);
 
   const COLORS = ['var(--accent)', 'var(--accent2)', 'var(--green)', 'var(--orange)', 'var(--red)', 'var(--purple)'];
 
@@ -45,13 +45,8 @@ export default function Dashboard({
     });
     purchases.forEach(p => {
       if (p.isSettlement || p.estado !== 'confirmada') return;
-      const parts = p.fecha.split('/');
-      if (parts.length === 3) {
-        const monthNum = parseInt(parts[1], 10) - 1;
-        if (monthNum >= 0 && monthNum <= CURRENT_MONTH_INDEX && data[monthNum]?.[p.quien] !== undefined) {
-          data[monthNum][p.quien] += p.total;
-        }
-      }
+      const f = partesFecha(p.fecha);
+      if (f?.a === new Date().getFullYear() && data[f.m - 1]?.[p.quien] !== undefined) data[f.m - 1][p.quien] += p.total;
     });
     return data;
   };
@@ -62,17 +57,9 @@ export default function Dashboard({
     ];
     data.forEach(d => { members.forEach(uid => { d[uid] = 0; }); });
 
-    purchases.forEach(p => {
-      if (p.isSettlement || p.estado !== 'confirmada') return;
-      const parts = p.fecha.split('/');
-      if (parts.length === 3 && parts[1] === currentMonthNum) {
-        const day = parseInt(parts[0], 10);
-        let weekIdx = 3;
-        if (day <= 7) weekIdx = 0;
-        else if (day <= 14) weekIdx = 1;
-        else if (day <= 21) weekIdx = 2;
-        if (data[weekIdx][p.quien] !== undefined) data[weekIdx][p.quien] += p.total;
-      }
+    delMes.forEach(p => {
+      const semana = data[Math.min(3, Math.floor((partesFecha(p.fecha).d - 1) / 7))];
+      if (semana[p.quien] !== undefined) semana[p.quien] += p.total;
     });
     return data;
   };
@@ -81,17 +68,7 @@ export default function Dashboard({
   const allValues = chartData.flatMap(d => members.flatMap(uid => d[uid] || 0));
   const maxVal = Math.max(...allValues, 1);
 
-  const getGastadoEsteMes = (uid) => {
-    let total = 0;
-    purchases.forEach(p => {
-      if (p.isSettlement || p.estado !== 'confirmada') return;
-      const parts = p.fecha.split('/');
-      if (parts.length === 3 && parts[1] === currentMonthNum) {
-        if (p.quien === uid) total += p.total;
-      }
-    });
-    return total;
-  };
+  const getGastadoEsteMes = (uid) => delMes.reduce((acc, p) => acc + (p.quien === uid ? p.total : 0), 0);
 
   const getBalanceText = () => {
     if (balances.net.amount === 0) return 'Cuentas saldadas';
@@ -105,7 +82,7 @@ export default function Dashboard({
           ¡Hola, {currentUserName}! 👋
           <small>Resumen de la alacena · {MONTHS[CURRENT_MONTH_INDEX]} {new Date().getFullYear()}</small>
         </div>
-        <button className="btn btn-primary" onClick={onOpenNewPurchase}>+ Nueva compra</button>
+        <button className="btn btn-primary" onClick={onOpenNewPurchase}>🧾 Escanear ticket</button>
       </div>
 
       {/* METRIC CARDS */}
@@ -113,13 +90,13 @@ export default function Dashboard({
         <div className="stat-card blue">
           <div className="stat-icon">💳</div>
           <div className="stat-label">Gasté este mes</div>
-          <div className="stat-value">${getGastadoEsteMes(currentUserUid).toLocaleString('es-AR')}</div>
+          <div className="stat-value">{pesos(getGastadoEsteMes(currentUserUid))}</div>
         </div>
         {otherMembers.slice(0, 2).map(uid => (
           <div key={uid} className="stat-card purple">
             <div className="stat-icon">👤</div>
             <div className="stat-label">Gastó {getUserName(uid, membersInfo)}</div>
-            <div className="stat-value">${getGastadoEsteMes(uid).toLocaleString('es-AR')}</div>
+            <div className="stat-value">{pesos(getGastadoEsteMes(uid))}</div>
           </div>
         ))}
         <div className="stat-card green">
@@ -135,6 +112,24 @@ export default function Dashboard({
           <div className="stat-sub">{getBalanceText()}</div>
         </div>
       </div>
+
+      <button className="mini-heladera mb-20" onClick={() => setActivePage('stock')}>
+        <span className="mini-titulo">Mi heladera <small>{[porVencerCant && `${porVencerCant} por vencer`, lowStockProducts.length && `${lowStockProducts.length} por reponer`].filter(Boolean).join(' · ') || 'Todo en orden'}</small></span>
+        <span className="mini-estante" aria-hidden="true">
+          {products.filter(p => p.stock > 0).slice(0, 12).map(p => <span key={p.id}>{emojiProducto(p)}</span>)}
+          {!products.some(p => p.stock > 0) && <small>Vacía por ahora</small>}
+        </span>
+      </button>
+
+      {progreso && (
+        <button className="card mb-20 presupuesto-resumen" onClick={() => setActivePage('gastos')}>
+          <div className="flex-between mb-8">
+            <span>Presupuesto del mes: {pesos(gastadoMes)} de {pesos(house.presupuesto.total)}</span>
+            <strong style={{ color: `var(--${progreso.color})` }}>{progreso.pct}%</strong>
+          </div>
+          <div className="progress-wrap"><div className={`progress-bar ${progreso.color}`} style={{ width: `${Math.min(100, progreso.pct)}%` }}></div></div>
+        </button>
+      )}
 
       <div className="grid-2">
         {/* GRÁFICO */}
@@ -196,6 +191,9 @@ export default function Dashboard({
             <button className="btn btn-ghost btn-sm" onClick={() => setActivePage('compras')}>Ver todas</button>
           </div>
           <div id="recent-purchases">
+            {recentPurchases.length === 0 && (
+              <p style={{ color: 'var(--text2)', fontSize: '13px', padding: '10px 0' }}>Todavía no hay compras. Escaneá tu primer ticket.</p>
+            )}
             {recentPurchases.map(c => (
               <div 
                 className="flex-between" 
@@ -205,7 +203,7 @@ export default function Dashboard({
               >
                 <div>
                   <div style={{ fontSize: '14px', fontWeight: '500' }}>
-                    {c.comercio} {c.isSettlement && <span className="badge badge-green">Liquidación</span>}
+                    {c.comercio} {c.isSettlement && <span className="badge badge-green">Pago</span>}
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text3)' }}>
                     {c.fecha} · {getUserName(c.quien, membersInfo)}
@@ -213,7 +211,7 @@ export default function Dashboard({
                 </div>
                 <div className="text-right">
                   <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text)' }}>
-                    ${c.total.toLocaleString('es-AR')}
+                    {pesos(c.total)}
                   </div>
                   <span className={`badge ${c.estado === 'confirmada' ? 'badge-green' : 'badge-orange'}`}>
                     {c.estado}
@@ -273,7 +271,7 @@ export default function Dashboard({
                     <span style={{ fontSize: '13px' }}>{getUserName(m.uid, membersInfo)}</span>
                   </div>
                   <span style={{ fontWeight: 600, fontSize: '13px', color: netAmount === 0 ? 'var(--text2)' : netAmount > 0 ? 'var(--green)' : 'var(--red)' }}>
-                    {netAmount > 0 ? '+' : ''}${Math.abs(Math.round(netAmount)).toLocaleString('es-AR')}
+                    {netAmount > 0 ? '+' : netAmount < 0 ? '−' : ''}{pesos(Math.abs(netAmount))}
                   </span>
                 </div>
               );
@@ -282,7 +280,7 @@ export default function Dashboard({
           <hr className="sep" />
           <div className="flex-between">
             <span style={{ fontSize: '13px', color: 'var(--text3)' }}>
-              Saldar deudas resetea el balance neto.
+              Verde: a favor. Rojo: debe.
             </span>
             <button className="btn btn-primary btn-sm" onClick={() => setActivePage('gastos')}>Ver detalles</button>
           </div>

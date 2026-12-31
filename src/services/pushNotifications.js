@@ -1,5 +1,6 @@
+import { pedirAlWorker } from './workerClient';
+
 const VAPID_PUBLIC_KEY = 'BE7SWh5rK8HZVQuxiyCmcRjeY3FCSackkJBx3ggR1fR9YSfo3T0GQ0dndGl7gQj7OGfygYdT2Go7ibUjhgkPrl8';
-const PUSH_WORKER_URL = import.meta.env.VITE_PUSH_WORKER_URL || '';
 
 export async function requestPermission() {
   if (!('Notification' in window)) return 'denied';
@@ -33,32 +34,20 @@ export async function unsubscribeUser() {
 export async function saveSubscriptionToFirestore(subscription, dbProvider, houseId, userId) {
   if (!dbProvider || !houseId || !userId) return;
   try {
-    const { firebaseDb } = await import('../db/firebaseDb');
-    await firebaseDb.savePushSubscription(houseId, userId, JSON.parse(JSON.stringify(subscription)));
+    await dbProvider.savePushSubscription(houseId, userId, JSON.parse(JSON.stringify(subscription)));
   } catch (e) {
     console.error('Error guardando subscripción push:', e);
   }
 }
 
-export async function sendTestPush(subscription) {
-  if (!PUSH_WORKER_URL) {
-    console.warn('VITE_PUSH_WORKER_URL no configurado');
-    return;
-  }
-  try {
-    await fetch(PUSH_WORKER_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        subscription,
-        title: '🔔 AlacenaApp',
-        body: 'Notificaciones push activadas correctamente',
-        url: '/'
-      })
-    });
-  } catch (e) {
-    console.error('Error enviando push de prueba:', e);
-  }
+/** Lanza un error con mensaje legible si el aviso no se pudo enviar. */
+export function sendTestPush(subscription) {
+  return pedirAlWorker('/push', {
+    subscription,
+    title: '🔔 AlacenaApp',
+    body: 'Los avisos quedaron activados en este dispositivo',
+    url: '/'
+  });
 }
 
 export async function triggerLocalNotification(title, body, tag) {

@@ -5,30 +5,17 @@ export function useHouse(user, showToast) {
   const [house, setHouse] = useState(null);
   const [userHouses, setUserHouses] = useState([]);
   const [inviteCode, setInviteCode] = useState(null);
+  const [cargandoCasa, setCargandoCasa] = useState(true);
 
   useEffect(() => {
     if (!user) {
       setHouse(null);
       setUserHouses([]);
+      setCargandoCasa(true);
       return;
     }
 
     if (!user.uid) return;
-
-    // En modo local ya seteamos la casa en useAuth, no sobreescribir
-    if (user.uid === 'T' && !user.email) {
-      const localHouse = {
-        id: 'local_house',
-        name: 'Casa Tomas (Local)',
-        inviteCode: 'LOCAL',
-        members: ['T', 'S'],
-        membersInfo: { 'T': { name: 'Tomas' }, 'S': { name: 'Hermana' } },
-        categories: ['lácteos', 'carnes', 'verduras', 'despensa', 'bebidas', 'limpieza', 'perfumería']
-      };
-      setHouse(localHouse);
-      setUserHouses([localHouse]);
-      return;
-    }
 
     const initHouse = async () => {
       try {
@@ -51,6 +38,8 @@ export function useHouse(user, showToast) {
         }
       } catch (e) {
         console.error('Error loading house:', e);
+      } finally {
+        setCargandoCasa(false);
       }
     };
 
@@ -117,7 +106,7 @@ export function useHouse(user, showToast) {
   }, [user, showToast]);
 
   return {
-    house, setHouse, userHouses, inviteCode,
+    house, setHouse, userHouses, inviteCode, cargandoCasa,
     handleCreateHouse, handleCloseInviteModal, handleJoinHouse,
     handleLeaveHouse, handleSwitchHouse
   };

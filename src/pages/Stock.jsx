@@ -1,8 +1,27 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import Heladera from '../components/Heladera';
+import Vencimientos from '../components/Vencimientos';
+import { emojiProducto } from '../services/emojis';
+import { lugarDe, porVencer, textoVencimiento } from '../services/vencimientos';
+import { fechaAIso, isoAFecha } from '../services/fechas';
 import { validate, productSchema } from '../services/validation';
+import { buscarEnCatalogo, normalizarNombre } from '../services/categories';
 
-export default function Stock({ products, onAddProduct, onEditProduct, onDeleteProduct, onConsumeProduct, house, onUpdateCategories }) {
+export default function Stock({ products, onAddProduct, onEditProduct, onDeleteProduct, onConsumeProduct, house, onUpdateCategories, onUpdateHouse, onReponer, onVencimientos }) {
   const [filterCat, setFilterCat] = useState('todos');
+  const [busqueda, setBusqueda] = useState('');
+  const [vista, setVista] = useState(() => localStorage.getItem('alacena_vista') || 'heladera');
+  const [tocado, setTocado] = useState(null);
+  const [fotos, setFotos] = useState(null); // { producto } o { producto: null } para varios
+  const urgentes = products.filter(p => porVencer(p));
+  const producto = products.find(p => p.id === tocado);
+
+  const cambiarVista = (v) => { setVista(v); localStorage.setItem('alacena_vista', v); };
+  const sumarALista = async (p) => {
+    const yaEsta = Object.values(house.listaCompras || {}).some(i => !i.listo && i.nombre === p.nombre);
+    if (!yaEsta) await onUpdateHouse([[['listaCompras', crypto.randomUUID()], { nombre: p.nombre, listo: false, creado: Date.now() }]], '📝 Agregado a la lista');
+    setTocado(null);
+  };
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [isManageCatsOpen, setIsManageCatsOpen] = useState(false);
   const [newCatName, setNewCatName] = useState('');
@@ -40,9 +59,19 @@ export default function Stock({ products, onAddProduct, onEditProduct, onDeleteP
     return '🏷️ ' + cat; // Fallback para categorías custom
   };
 
-  const filteredProducts = filterCat === 'todos' 
-    ? products 
-    : products.filter(p => p.cat === filterCat);
+  const q = normalizarNombre(busqueda);
+  const filteredProducts = products.filter(p =>
+    (vista === 'heladera' || filterCat === 'todos' || p.cat === filterCat) && (!q || normalizarNombre(p.nombre).includes(q)));
+
+  // Al elegir un producto del catálogo se completan categoría y unidad.
+  const sugerencias = buscarEnCatalogo(prodName, 8);
+  const cambiarNombre = (nombre) => {
+    setProdName(nombre);
+    const exacto = buscarEnCatalogo(nombre, 8).find(p => normalizarNombre(p.nombre) === normalizarNombre(nombre));
+    if (!exacto) return;
+    if (houseCategories.includes(exacto.cat)) setProdCat(exacto.cat);
+    setProdUnit(exacto.unit);
+  };
 
   const handleOpenAddProduct = () => {
     setIsAddProductOpen(true);
@@ -139,15 +168,9 @@ export default function Stock({ products, onAddProduct, onEditProduct, onDeleteP
     }
   };
 
-  const handleConsume = (p) => {
-    const amt = p.unit === 'kg' || p.unit === 'L' || p.unit === 'g' || p.unit === 'ml' 
-      ? (p.unit === 'kg' || p.unit === 'L' ? 0.25 : 100)
-      : 1;
-    
-    if (p.stock >= amt) {
-      onConsumeProduct(p.id, amt);
-    }
-  };
+  // Si queda menos que una porción, se consume el resto.
+  const porcion = (p) => ({ kg: 0.25, L: 0.25, g: 100, ml: 100 }[p.unit] || 1);
+  const handleConsume = (p) => onConsumeProduct(p.id, Math.min(porcion(p), p.stock));
 
   // Agregar una nueva categoría a la casa
   const handleAddCategory = (e) => {
@@ -174,12 +197,15 @@ export default function Stock({ products, onAddProduct, onEditProduct, onDeleteP
     <div className="page active">
       <div className="page-header">
         <div className="page-title">
-          Stock
-          <small>Inventario disponible de la casa: {house.name}</small>
+          Mi heladera
+          <small>{products.filter(p => p.stock > 0).length} productos en {house.name}</small>
         </div>
         <div className="flex" style={{ gap: '10px' }}>
           <button className="btn btn-secondary btn-sm" onClick={() => setIsManageCatsOpen(true)}>
             ⚙️ Categorías
+          </button>
+          <button className="btn btn-secondary btn-sm" disabled={!products.length} onClick={() => setFotos({ producto: null })}>
+            📷 Vencimientos
           </button>
           <button className="btn btn-primary btn-sm" onClick={handleOpenAddProduct}>
             + Producto
@@ -187,7 +213,61 @@ export default function Stock({ products, onAddProduct, onEditProduct, onDeleteP
         </div>
       </div>
 
+      <input className="form-input mb-12" type="search" placeholder="🔍 Buscar producto" aria-label="Buscar producto" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+
+      {urgentes.length > 0 && (
+        <div className="aviso-revision">
+          ⏰ {urgentes.map(p => `${p.nombre} (${textoVencimiento(p).toLowerCase()})`).join(', ')}
+        </div>
+      )}
+      <div className="toggle-wrap mb-16" style={{ width: 'fit-content' }}>
+        <button className={`toggle-btn ${vista === 'heladera' ? 'active' : ''}`} onClick={() => cambiarVista('heladera')}>🧊 Heladera</button>
+        <button className={`toggle-btn ${vista === 'tabla' ? 'active' : ''}`} onClick={() => cambiarVista('tabla')}>📋 Lista</button>
+      </div>
+
+      {vista === 'heladera' && (products.length === 0
+        ? <div className="card importador-texto">La heladera está vacía. Se llena sola cuando cargás un ticket, o agregá productos con "+ Producto".</div>
+        : <Heladera products={filteredProducts} categorias={houseCategories} onTocar={(p) => setTocado(p.id)} />)}
+
+      {fotos && <Vencimientos products={products} inicial={fotos.producto} onGuardar={onVencimientos} onCerrar={() => setFotos(null)} />}
+
+      {producto && (
+        <div className="modal-overlay open" onClick={(e) => e.target === e.currentTarget && setTocado(null)}>
+          <div className="modal ficha" role="dialog" aria-modal="true" aria-label={producto.nombre}>
+            <button className="btn-close" onClick={() => setTocado(null)} aria-label="Cerrar">×</button>
+            <div className="ficha-emoji" aria-hidden="true">{emojiProducto(producto)}</div>
+            <h2>{producto.nombre}</h2>
+            <div className="ficha-stock">
+              <button aria-label="Quitar" disabled={producto.stock <= 0} onClick={() => handleConsume(producto)}>−</button>
+              <strong>{producto.stock > 0 ? `${String(producto.stock).replace('.', ',')} ${producto.unit}` : 'Se terminó'}</strong>
+              <button aria-label="Agregar" onClick={() => onReponer(producto.id, porcion(producto))}>+</button>
+            </div>
+            <div className="ficha-datos">
+              <label>Vencimiento {producto.vence && <em>{textoVencimiento(producto)}</em>}
+                <span>
+                  <input type="date" className="form-input" key={producto.vence} defaultValue={fechaAIso(producto.vence)}
+                    onBlur={(e) => { const vence = isoAFecha(e.target.value); if (vence !== (producto.vence || '')) onVencimientos([{ id: producto.id, vence }]); }} />
+                  <button className="btn btn-secondary btn-sm" aria-label="Leer vencimiento de una foto" onClick={() => { setFotos({ producto }); setTocado(null); }}>📷</button>
+                </span>
+              </label>
+              <label>Guardado en
+                <select className="form-select" value={lugarDe(producto)} onChange={(e) => onEditProduct(producto.id, { nombre: producto.nombre, lugar: e.target.value })}>
+                  <option value="heladera">Heladera</option><option value="freezer">Freezer</option><option value="alacena">Alacena</option>
+                </select>
+              </label>
+            </div>
+            <div className="ficha-acciones">
+              <button className="btn btn-secondary" disabled={producto.stock <= 0} onClick={() => onConsumeProduct(producto.id, producto.stock)}>Se terminó</button>
+              <button className="btn btn-secondary" onClick={() => sumarALista(producto)}>📝 A la lista</button>
+              <button className="btn btn-ghost" onClick={() => { setTocado(null); openEditProduct(producto); }}>Editar</button>
+              <button className="btn btn-ghost" onClick={() => { setTocado(null); handleDeleteProductClick(producto); }}>Eliminar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* FILTROS DE CATEGORIAS */}
+      {vista === 'tabla' && <>
       <div className="flex mb-16" style={{ gap: '8px', flexWrap: 'wrap' }}>
         {categories.map(cat => (
           <button
@@ -274,13 +354,15 @@ export default function Stock({ products, onAddProduct, onEditProduct, onDeleteP
             {filteredProducts.length === 0 && (
               <tr>
                 <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text3)', padding: '30px' }}>
-                  No hay productos registrados en esta categoría.
+                  {busqueda ? 'Ningún producto coincide con la búsqueda.' : 'No hay productos en esta categoría. Se agregan solos al cargar tickets.'}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
+
+      </>}
 
       {/* MODAL: AGREGAR PRODUCTO */}
       <div className={`modal-overlay ${isAddProductOpen ? 'open' : ''}`} onClick={(e) => e.target.classList.contains('modal-overlay') && setIsAddProductOpen(false)}>
@@ -297,8 +379,12 @@ export default function Stock({ products, onAddProduct, onEditProduct, onDeleteP
                 className="form-input" 
                 placeholder="Ej: Fideos Codito Matarazzo 500g" 
                 value={prodName}
-                onChange={(e) => setProdName(e.target.value)}
+                onChange={(e) => cambiarNombre(e.target.value)}
+                list="catalogo-stock"
               />
+              <datalist id="catalogo-stock">
+                {sugerencias.map(p => <option key={p.nombre} value={p.nombre} />)}
+              </datalist>
             </div>
 
             <div className="form-row">

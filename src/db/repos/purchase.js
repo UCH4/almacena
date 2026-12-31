@@ -1,350 +1,163 @@
 import {
-  collection, doc, setDoc, getDoc, getDocs, updateDoc,
-  query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp
+  collection, doc, getDoc, getDocs, FieldPath, increment, updateDoc,
+  query, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, Timestamp
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { computePurchaseDelta, applyDelta } from '../../services/balance';
-import { guessCategory } from '../../services/categories';
-import { writeAuditEntry } from './audit';
+import { incrementosDeSaldo, calcularSaldosMensuales } from '../../services/balance';
+import { planificarStock } from '../../services/stock';
+import { normalizarNombre } from '../../services/categories';
+import { formatFecha, fechaADate } from '../../services/fechas';
+import { pesos } from '../../services/dinero';
+import { datosDeAuditoria, nuevaRefDeAuditoria } from './audit';
+import { enviar } from './escritura';
+import { armarPago } from '../pago';
 
-// --- INTERNAL HELPERS ---
+export const SALDOS_VERSION = 2;
 
-async function updateMonthlyBalance(houseId, purchase) {
-  try {
-    const houseRef = doc(db, 'houses', houseId);
-    const houseSnap = await getDoc(houseRef);
-    if (!houseSnap.exists()) return;
-
-    const houseData = houseSnap.data();
-    const existing = houseData.monthlyBalances || {};
-
-    let fecha = purchase.fecha;
-    if (!fecha && purchase.createdAt) {
-      const d = purchase.createdAt.toDate ? purchase.createdAt.toDate() : new Date();
-      fecha = d.toLocaleDateString('es-AR');
-    }
-    const yearMonth = fecha ? fecha.split('/').reverse().join('-').slice(0, 7) : new Date().toISOString().slice(0, 7);
-
-    const delta = computePurchaseDelta(purchase);
-    if (!delta) return;
-
-    const updated = applyDelta(existing, yearMonth, delta);
-    await updateDoc(houseRef, { monthlyBalances: updated });
-  } catch (e) {
-    console.error('Error updating monthly balance:', e);
-  }
-}
-
-async function revertBalance(houseId, oldData) {
-  const oldDelta = computePurchaseDelta(oldData);
-  if (oldDelta) {
-    const houseRef = doc(db, 'houses', houseId);
-    const houseSnap = await getDoc(houseRef);
-    const existing = houseSnap.data()?.monthlyBalances || {};
-    const monthKey = oldData.fecha ? oldData.fecha.split('/').reverse().join('-').slice(0, 7) : null;
-    if (monthKey) {
-      const revert = {};
-      Object.entries(oldDelta.byMember).forEach(([uid, v]) => {
-        if (!revert[uid]) revert[uid] = { paid: 0, shouldPay: 0, settlementsOut: 0, settlementsIn: 0 };
-        revert[uid].paid = -(v.paid || 0);
-        revert[uid].shouldPay = -(v.shouldPay || 0);
-        revert[uid].settlementsOut = -(v.settlementsOut || 0);
-        revert[uid].settlementsIn = -(v.settlementsIn || 0);
-      });
-      const revertDelta = { totalSpent: -(oldDelta.totalSpent), byMember: revert };
-      const updated = applyDelta(existing, monthKey, revertDelta);
-      return updateDoc(houseRef, { monthlyBalances: updated });
-    }
-  }
-}
-
-// --- PUBLIC API ---
+const refCasa = (houseId) => doc(db, 'houses', houseId);
+const colCompras = (houseId) => collection(db, 'houses', houseId, 'purchases');
+const colProductos = (houseId) => collection(db, 'houses', houseId, 'products');
+const conId = (d) => ({ id: d.id, ...d.data() });
+const sinId = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k !== 'id' && v !== undefined));
 
 export function subscribeToPurchases(houseId, callback) {
-  const q = query(
-    collection(db, 'houses', houseId, 'purchases'),
-    orderBy('createdAt', 'desc'),
-    limit(50)
-  );
-  return onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
-    if (snapshot.metadata.hasPendingWrites) return;
-    const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-    callback(list);
-  }, (error) => {
-    console.error("Error subscribiéndose a compras:", error);
+  const q = query(colCompras(houseId), orderBy('createdAt', 'desc'), limit(300));
+  return onSnapshot(q, (snapshot) => callback(snapshot.docs.map(conId)), (error) => {
+    console.error('Error subscribiéndose a compras:', error);
   });
+}
+
+/**
+ * Agrega al lote los efectos en saldos y stock de pasar una compra de `antes` a `despues`.
+ * Usa incrementos atómicos: dos personas cargando a la vez no se pisan, y funciona sin conexión.
+ */
+async function agregarEfectos(batch, houseId, purchaseId, antes, despues, userMeta) {
+  const [casaSnap, productosSnap] = await Promise.all([getDoc(refCasa(houseId)), getDocs(colProductos(houseId))]);
+  const casa = casaSnap.data() || {};
+
+  // Si la casa todavía tiene saldos viejos no se tocan: el recálculo los arma desde las compras.
+  if (casa.saldosVersion === SALDOS_VERSION) {
+    const cambios = incrementosDeSaldo(antes, despues, casa.members || [], casa.membersInfo || {})
+      .flatMap(({ ruta, valor }) => [new FieldPath('monthlyBalances', ...ruta), increment(valor)]);
+    if (cambios.length) batch.update(refCasa(houseId), ...cambios);
+  }
+
+  planificarStock(productosSnap.docs.map(conId), antes, despues).forEach(({ producto, delta, nuevo }) => {
+    const ref = producto ? doc(colProductos(houseId), producto.id) : doc(colProductos(houseId));
+    if (producto) batch.update(ref, { stock: increment(delta), _editedBy: userMeta });
+    else batch.set(ref, { ...nuevo, _editedBy: userMeta, createdAt: serverTimestamp() });
+    const previo = producto?.stock || 0;
+    batch.set(doc(collection(ref, 'stockMovements')), {
+      type: delta > 0 ? 'add' : 'consume',
+      amount: Math.abs(delta),
+      unit: producto?.unit || nuevo.unit,
+      previousStock: previo,
+      newStock: Math.round((previo + delta) * 1000) / 1000,
+      userId: userMeta?.uid || 'system',
+      userName: userMeta?.displayName || 'Sistema',
+      source: { type: 'purchase', id: purchaseId },
+      timestamp: serverTimestamp()
+    });
+  });
+}
+
+function auditar(batch, houseId, userMeta, action, entityId, summary, entityType = 'purchases') {
+  batch.set(nuevaRefDeAuditoria(houseId), datosDeAuditoria({ action, entityType, entityId, summary }, userMeta));
 }
 
 export async function addPurchase(houseId, purchase, userMeta) {
   const batch = writeBatch(db);
-  const purchaseRef = doc(collection(db, 'houses', houseId, 'purchases'));
-
-  const newPurchase = {
-    ...purchase,
-    _editedBy: userMeta,
-    createdAt: serverTimestamp()
-  };
-
-  batch.set(purchaseRef, newPurchase);
-
-  if (purchase.estado === 'confirmada') {
-    const productsSnap = await getDocs(collection(db, 'houses', houseId, 'products'));
-    const products = productsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-    purchase.items.forEach(item => {
-      const found = products.find(p => p.nombre.toLowerCase().trim() === item.nombre.toLowerCase().trim());
-      if (found) {
-        const productRef = doc(db, 'houses', houseId, 'products', found.id);
-        const newStock = Math.round((found.stock + item.qty) * 100) / 100;
-        batch.update(productRef, { stock: newStock, _editedBy: userMeta });
-        const movementRef = doc(collection(db, 'houses', houseId, 'products', found.id, 'stockMovements'));
-        batch.set(movementRef, {
-          type: 'add',
-          amount: item.qty,
-          unit: item.unit || 'unidades',
-          previousStock: found.stock,
-          newStock,
-          userId: userMeta?.uid || 'system',
-          userName: userMeta?.displayName || 'Sistema',
-          source: { type: 'purchase', id: purchaseRef.id },
-          timestamp: serverTimestamp()
-        });
-      } else {
-        const newProductRef = doc(collection(db, 'houses', houseId, 'products'));
-        batch.set(newProductRef, {
-          nombre: item.nombre,
-          cat: guessCategory(item.nombre),
-          unit: item.unit || 'unidades',
-          stock: item.qty,
-          minStock: 1,
-          consumidores: item.consumidores || ['T', 'S'],
-          _editedBy: userMeta,
-          createdAt: serverTimestamp()
-        });
-        const movementRef = doc(collection(db, 'houses', houseId, 'products', newProductRef.id, 'stockMovements'));
-        batch.set(movementRef, {
-          type: 'add',
-          amount: item.qty,
-          unit: item.unit || 'unidades',
-          previousStock: 0,
-          newStock: item.qty,
-          userId: userMeta?.uid || 'system',
-          userName: userMeta?.displayName || 'Sistema',
-          source: { type: 'purchase', id: purchaseRef.id },
-          timestamp: serverTimestamp()
-        });
-      }
-    });
-  }
-
-  await batch.commit();
-
-  const purchaseName = purchase.comercio || 'compra';
-  const purchaseTotal = purchase.total || 0;
-  await writeAuditEntry(houseId, {
-    action: purchase.estado === 'confirmada' ? 'create' : 'update',
-    entityType: 'purchases',
-    entityId: purchaseRef.id,
-    userId: userMeta?.uid || 'system',
-    userName: userMeta?.displayName || 'Sistema',
-    summary: `Cargó compra de $${Math.round(purchaseTotal).toLocaleString('es-AR')} en ${purchaseName}`
-  });
-
-  await updateMonthlyBalance(houseId, newPurchase);
+  const ref = doc(colCompras(houseId));
+  batch.set(ref, { ...purchase, _editedBy: userMeta, createdAt: serverTimestamp() });
+  await agregarEfectos(batch, houseId, ref.id, null, purchase, userMeta);
+  auditar(batch, houseId, userMeta, 'create', ref.id, `Cargó compra de ${pesos(purchase.total)} en ${purchase.comercio}`);
+  await enviar(batch.commit());
+  return ref.id;
 }
 
-export async function updatePurchase(houseId, purchaseId, data, userMeta) {
-  const purchaseRef = doc(db, 'houses', houseId, 'purchases', purchaseId);
+async function cambiarCompra(houseId, purchaseId, cambios, userMeta, describir) {
+  const ref = doc(colCompras(houseId), purchaseId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Compra no encontrada');
+  const antes = snap.data();
+  if (antes.estado === 'anulada') throw new Error('La compra ya estaba anulada');
+  const despues = { ...antes, ...cambios };
 
-  const oldSnap = await getDoc(purchaseRef);
-  if (!oldSnap.exists()) throw new Error('Compra no encontrada');
-  const oldData = { id: oldSnap.id, ...oldSnap.data() };
-
-  if (data.estado === 'confirmada' && oldData.estado !== 'confirmada') {
-    const productsSnap = await getDocs(collection(db, 'houses', houseId, 'products'));
-    const products = productsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    const batch = writeBatch(db);
-
-    (data.items || oldData.items).forEach(item => {
-      const found = products.find(p => p.nombre.toLowerCase().trim() === item.nombre.toLowerCase().trim());
-      if (found) {
-        const productRef = doc(db, 'houses', houseId, 'products', found.id);
-        const newStock = Math.round((found.stock + item.qty) * 100) / 100;
-        batch.update(productRef, { stock: newStock, _editedBy: userMeta });
-      } else {
-        const newProductRef = doc(collection(db, 'houses', houseId, 'products'));
-        batch.set(newProductRef, {
-          nombre: item.nombre,
-          cat: guessCategory(item.nombre),
-          unit: item.unit || 'unidades',
-          stock: item.qty,
-          minStock: 1,
-          consumidores: item.consumidores || [],
-          _editedBy: userMeta,
-          createdAt: serverTimestamp()
-        });
-      }
-    });
-    await batch.commit();
-  }
-
-  const updateData = {
-    ...data,
-    _editedBy: userMeta,
-    updatedAt: serverTimestamp()
-  };
-
-  await updateDoc(purchaseRef, updateData);
-
-  await writeAuditEntry(houseId, {
-    action: 'update',
-    entityType: 'purchases',
-    entityId: purchaseId,
-    userId: userMeta?.uid || 'system',
-    userName: userMeta?.displayName || 'Sistema',
-    summary: `Editó compra en ${data.comercio || oldData.comercio || 'comercio'}`
-  });
-
-  const oldDelta = computePurchaseDelta(oldData);
-  const existing = (await getDoc(doc(db, 'houses', houseId))).data()?.monthlyBalances || {};
-  const oldMonthKey = oldData.fecha ? oldData.fecha.split('/').reverse().join('-').slice(0, 7) : null;
-  if (oldMonthKey && oldDelta) {
-    const revert = {};
-    Object.entries(oldDelta.byMember).forEach(([uid, v]) => {
-      if (!revert[uid]) revert[uid] = { paid: 0, shouldPay: 0, settlementsOut: 0, settlementsIn: 0 };
-      revert[uid].paid = -(v.paid || 0);
-      revert[uid].shouldPay = -(v.shouldPay || 0);
-      revert[uid].settlementsOut = -(v.settlementsOut || 0);
-      revert[uid].settlementsIn = -(v.settlementsIn || 0);
-    });
-    const revertDelta = { totalSpent: -(oldDelta.totalSpent), byMember: revert };
-    const afterRevert = applyDelta(existing, oldMonthKey, revertDelta);
-    const newDelta = computePurchaseDelta({ ...oldData, ...data });
-    if (newDelta) {
-      const newMonthKey = (data.fecha || oldData.fecha).split('/').reverse().join('-').slice(0, 7);
-      const updated = applyDelta(afterRevert, newMonthKey, newDelta);
-      await updateDoc(doc(db, 'houses', houseId), { monthlyBalances: updated });
-    }
-  }
-}
-
-export async function deletePurchase(houseId, purchaseId, userMeta) {
-  const purchaseRef = doc(db, 'houses', houseId, 'purchases', purchaseId);
-
-  const oldSnap = await getDoc(purchaseRef);
-  if (!oldSnap.exists()) throw new Error('Compra no encontrada');
-  const oldData = { id: oldSnap.id, ...oldSnap.data() };
-
-  await updateDoc(purchaseRef, {
-    estado: 'anulada',
-    _editedBy: userMeta,
-    updatedAt: serverTimestamp(),
-    _deletedAt: serverTimestamp()
-  });
-
-  await writeAuditEntry(houseId, {
-    action: 'delete',
-    entityType: 'purchases',
-    entityId: purchaseId,
-    userId: userMeta?.uid || 'system',
-    userName: userMeta?.displayName || 'Sistema',
-    summary: `Anuló compra de $${Math.round(oldData.total || 0).toLocaleString('es-AR')} en ${oldData.comercio || 'comercio'}`
-  });
-
-  await revertBalance(houseId, oldData);
-}
-
-export async function saldarDeudas(houseId, balance, payerUid, receiverUid, payerName, receiverName, userMeta) {
   const batch = writeBatch(db);
-  const purchaseRef = doc(collection(db, 'houses', houseId, 'purchases'));
-  const notifRef = doc(collection(db, 'houses', houseId, 'notifications'));
+  batch.update(ref, { ...cambios, _editedBy: userMeta, updatedAt: serverTimestamp() });
+  await agregarEfectos(batch, houseId, purchaseId, antes, despues, userMeta);
+  auditar(batch, houseId, userMeta, cambios.estado === 'anulada' ? 'delete' : 'update', purchaseId, describir(despues));
+  await enviar(batch.commit());
+}
 
-  const settlement = {
-    fecha: new Date().toLocaleDateString('es-AR'),
-    comercio: 'Liquidación de Deuda',
-    quien: payerUid,
-    total: balance,
-    isSettlement: true,
-    items: [{
-      nombre: `Pago de deuda neto (${payerName} -> ${receiverName})`,
-      qty: 1,
-      unit: 'transacción',
-      precio: balance,
-      consumidores: [payerUid],
-      shared: false
-    }],
-    estado: 'confirmada',
-    _editedBy: userMeta,
-    createdAt: serverTimestamp()
-  };
+export function updatePurchase(houseId, purchaseId, data, userMeta) {
+  return cambiarCompra(houseId, purchaseId, data, userMeta, p => `Editó compra en ${p.comercio}`);
+}
 
-  batch.set(purchaseRef, settlement);
+export function deletePurchase(houseId, purchaseId, userMeta) {
+  return cambiarCompra(houseId, purchaseId, { estado: 'anulada' }, userMeta,
+    p => `Anuló compra de ${pesos(p.total)} en ${p.comercio}`);
+}
 
-  batch.set(notifRef, {
+export async function saldarDeudas(houseId, pago, nombres, userMeta) {
+  const batch = writeBatch(db);
+  const ref = doc(colCompras(houseId));
+  const settlement = armarPago(pago, nombres);
+  batch.set(ref, { ...settlement, _editedBy: userMeta, createdAt: serverTimestamp() });
+  await agregarEfectos(batch, houseId, ref.id, null, settlement, userMeta);
+  batch.set(doc(collection(db, 'houses', houseId, 'notifications')), {
     tipo: 'deuda',
     icon: '💰',
-    titulo: 'Deuda liquidada',
-    msg: `${payerName} saldó la deuda de $${Math.round(balance).toLocaleString('es-AR')}.`,
-    time: 'Ahora mismo',
+    titulo: 'Pago registrado',
+    msg: `${nombres.de} le pagó ${pesos(pago.amount)} a ${nombres.a}.`,
+    time: formatFecha(),
     leida: false,
     createdAt: serverTimestamp()
   });
-
-  await batch.commit();
-
-  await writeAuditEntry(houseId, {
-    action: 'create',
-    entityType: 'settlement',
-    entityId: purchaseRef.id,
-    userId: userMeta?.uid || 'system',
-    userName: userMeta?.displayName || 'Sistema',
-    summary: `${payerName} saldó deuda de $${Math.round(balance).toLocaleString('es-AR')}`
-  });
-
-  await updateMonthlyBalance(houseId, settlement);
+  auditar(batch, houseId, userMeta, 'create', ref.id, `${nombres.de} le pagó ${pesos(pago.amount)} a ${nombres.a}`, 'settlement');
+  await enviar(batch.commit());
 }
 
-export async function getBalances(houseId) {
-  const snap = await getDocs(query(collection(db, 'houses', houseId, 'purchases')));
-  const purchases = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-  let totalPaidT = 0, totalPaidS = 0;
-  let totalShouldPayT = 0, totalShouldPayS = 0;
-  let settlementT_to_S = 0, settlementS_to_T = 0;
-
-  purchases.forEach(p => {
-    if (p.isSettlement) {
-      if (p.quien === 'T') settlementT_to_S += p.total;
-      else if (p.quien === 'S') settlementS_to_T += p.total;
-    } else if (p.estado === 'confirmada') {
-      if (p.quien === 'T') totalPaidT += p.total;
-      if (p.quien === 'S') totalPaidS += p.total;
-      p.items?.forEach(item => {
-        const cost = item.precio * item.qty;
-        const hasT = item.consumidores?.includes('T');
-        const hasS = item.consumidores?.includes('S');
-        if (item.shared || (hasT && hasS)) {
-          totalShouldPayT += cost / 2;
-          totalShouldPayS += cost / 2;
-        } else if (hasT) { totalShouldPayT += cost; }
-        else if (hasS) { totalShouldPayS += cost; }
-      });
-    }
+/** Rehace los saldos desde todas las compras. Necesita conexión para no calcular con datos parciales. */
+export async function recalcularSaldos(houseId) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Necesitás conexión para recalcular.');
+  const [casaSnap, comprasSnap] = await Promise.all([getDoc(refCasa(houseId)), getDocs(colCompras(houseId))]);
+  if (comprasSnap.metadata.fromCache) throw new Error('Necesitás conexión para recalcular.');
+  const casa = casaSnap.data();
+  await updateDoc(refCasa(houseId), {
+    monthlyBalances: calcularSaldosMensuales(comprasSnap.docs.map(conId), casa.members || [], casa.membersInfo || {}),
+    saldosVersion: SALDOS_VERSION
   });
+}
 
-  const netBalanceT = (totalPaidT - totalShouldPayT) + (settlementT_to_S - settlementS_to_T);
-  return {
-    net: {
-      fromUser: netBalanceT < 0 ? 'T' : 'S',
-      toUser: netBalanceT < 0 ? 'S' : 'T',
-      amount: Math.round(Math.abs(netBalanceT) * 100) / 100,
-      formattedAmount: `$${Math.round(Math.abs(netBalanceT)).toLocaleString('es-AR')}`
-    },
-    summary: {
-      totalPaidT: Math.round(totalPaidT),
-      totalPaidS: Math.round(totalPaidS),
-      totalShouldPayT: Math.round(totalShouldPayT),
-      totalShouldPayS: Math.round(totalShouldPayS)
-    }
-  };
+/** Trae todo, no solo lo que está en pantalla. */
+export async function leerTodo(houseId) {
+  const [compras, productos] = await Promise.all([getDocs(colCompras(houseId)), getDocs(colProductos(houseId))]);
+  return { purchases: compras.docs.map(conId), products: productos.docs.map(conId).filter(p => !p._deleted) };
+}
+
+/** Suma una copia de seguridad. Repetirla no duplica: el id sale del original. */
+export async function importar(houseId, { purchases, products }, userMeta) {
+  const actual = await leerTodo(houseId);
+  const ids = new Set(actual.purchases.map(p => p.id));
+  const nombres = new Set(actual.products.map(p => normalizarNombre(p.nombre)));
+  const idDe = (p) => (ids.has(String(p.id)) ? String(p.id) : `imp_${String(p.id).replace(/\//g, '_')}`);
+
+  const nuevasCompras = purchases.filter(p => !ids.has(idDe(p)));
+  const nuevosProductos = products.filter(p => !nombres.has(normalizarNombre(p.nombre)));
+  const escrituras = [
+    ...nuevasCompras.map(p => {
+      return [doc(colCompras(houseId), idDe(p)), { ...sinId(p), _editedBy: userMeta, createdAt: Timestamp.fromDate(fechaADate(p.fecha) || new Date()) }];
+    }),
+    ...nuevosProductos.map(p => {
+      return [doc(colProductos(houseId)), { ...sinId(p), _editedBy: userMeta, createdAt: serverTimestamp() }];
+    })
+  ];
+  for (let i = 0; i < escrituras.length; i += 400) {
+    const batch = writeBatch(db);
+    escrituras.slice(i, i + 400).forEach(([ref, datos]) => batch.set(ref, datos));
+    await batch.commit();
+  }
+  await recalcularSaldos(houseId);
+  return { compras: nuevasCompras.length, productos: nuevosProductos.length };
 }

@@ -1,28 +1,37 @@
 import { useState, useEffect } from 'react';
-import { dbProvider } from '../db/dbProvider';
+import { dbProvider, isFirebaseActive } from '../db/dbProvider';
 
-export function useDataSync(houseId, showToast) {
+export function useDataSync(houseId, setHouse) {
   const [purchases, setPurchases] = useState([]);
   const [products, setProducts] = useState([]);
   const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
     if (!houseId) return;
+    let recalculado = false;
 
-    showToast('🏡 Cargando datos del hogar...', 'info');
-
-    const unsubHouse = dbProvider.subscribeToHouse(houseId, () => {});
-    const unsubPurchases = dbProvider.subscribeToPurchases(houseId, setPurchases);
-    const unsubProducts = dbProvider.subscribeToProducts(houseId, setProducts);
-    const unsubNotifs = dbProvider.subscribeToNotifications(houseId, setNotifications);
+    const cancelar = [
+      dbProvider.subscribeToHouse(houseId, (data) => {
+        setHouse(prev => (prev?.id === data.id ? data : prev));
+        // Casas de la versión anterior: rehacer los saldos una sola vez.
+        if (isFirebaseActive && data.saldosVersion !== 2 && !recalculado) {
+          recalculado = true;
+          dbProvider.recalcularSaldos(houseId).catch(e => console.warn('Saldos sin recalcular:', e.message));
+        }
+      }),
+      dbProvider.subscribeToPurchases(houseId, setPurchases),
+      dbProvider.subscribeToProducts(houseId, setProducts),
+      dbProvider.subscribeToNotifications(houseId, setNotifications)
+    ];
 
     return () => {
-      unsubHouse();
-      unsubPurchases();
-      unsubProducts();
-      unsubNotifs();
+      cancelar.forEach(f => f());
+      // Que no queden a la vista los datos de otra casa.
+      setPurchases([]);
+      setProducts([]);
+      setNotifications([]);
     };
-  }, [houseId]);
+  }, [houseId, setHouse]);
 
-  return { purchases, setPurchases, products, notifications };
+  return { purchases, products, notifications };
 }

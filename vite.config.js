@@ -11,19 +11,30 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'public',
       filename: 'sw.js',
-      includeAssets: ['favicon.ico', 'robots.txt'],
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,json}'],
-        globIgnores: ['sw.js', 'sw.mjs']
+      injectManifest: {
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png}'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 // el lector de PDF tiene que andar sin conexión
       },
       manifest: {
         name: 'AlacenaApp — Compartida',
         short_name: 'AlacenaApp',
         description: 'Gestión colaborativa de alacena, stock y división de gastos',
-        theme_color: '#0D0F14',
-        background_color: '#0D0F14',
+        theme_color: '#7FC4B7',
+        background_color: '#F4EDDF',
         display: 'standalone',
         orientation: 'portrait',
+        lang: 'es-AR',
+        id: '/',
+        share_target: {
+          action: '/compartir',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            title: 'titulo',
+            text: 'texto',
+            files: [{ name: 'tickets', accept: ['image/*', 'application/pdf', 'text/html', 'text/plain'] }]
+          }
+        },
         icons: [
           {
             src: 'pwa-192x192.png',
