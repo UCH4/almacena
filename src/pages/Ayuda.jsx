@@ -14,7 +14,7 @@ const TEMAS = [
   ['¿Para qué sirve el presupuesto?', 'En Gastos podés poner un tope por mes, total y por categoría. La barra se pone naranja al 80 % y roja al pasarte.'],
   ['¿Cómo invito a alguien?', 'Con cuenta, compartí el código que está en Más. Sin cuenta, agregá a cada conviviente por su nombre para dividir gastos en este dispositivo.'],
   ['¿Cómo comparo precios?', 'En Más → Precios ves cuánto cambió cada producto y dónde lo pagaste menos en los últimos 45 días. Si un súper lo escribe distinto, tocá el producto y unilo con el otro nombre. En la Lista aparece dónde te salió más barato.'],
-  ['¿Qué avisos manda?', 'Activalos en Más → Avisos. Con la app cerrada te avisa a la mañana lo que vence hoy o mañana, y cuando otra persona de la casa carga una compra.'],
+  ['¿Qué avisos manda?', 'Activalos en Más → Avisos. Con la app cerrada te avisa a la mañana lo que vence hoy o mañana, y en el momento, cuando otra persona de la casa carga una compra o salda una deuda. Cada uno tiene que activarlos en su celular.'],
   ['¿Se hacen copias solas?', 'Con cuenta, sí: una por semana al abrir la app, guardada dos meses en el servicio en la nube de AlacenaApp y visible solo para tu casa. Las ves en Más → Copias automáticas. Restaurar agrega lo que falte, sin duplicar.'],
   ['¿Hay modo oscuro?', 'Sí, en Más → Aspecto. En Automático sigue la configuración de tu teléfono o computadora.'],
   ['¿Funciona sin conexión?', 'Sí, para consultar y cargar. Con cuenta, lo que cargues se sincroniza al volver la señal. Leer fotos necesita conexión, al menos la primera vez.'],

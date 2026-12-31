@@ -93,6 +93,7 @@
 - [X] T047 Copia semanal y restauración en src/pages/Mas.jsx (FR-033)
 - [X] T048 Entorno de prueba con emuladores: `npm run dev:prueba`
 - [X] T049 Comparación de precios en src/services/precios.js, src/pages/Precios.jsx y src/pages/Lista.jsx (FR-034)
+- [X] T050 Aviso de deudas saldadas y envío al cerrar la app en src/services/avisos.js y functions/lib/casa.js (FR-032)
 
 ## Dependencies & Execution Order
 
