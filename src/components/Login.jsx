@@ -89,6 +89,7 @@ export default function Login({ onLogin, error }) {
         <div style={{ fontSize: '12px', color: 'var(--text2)', lineHeight: 1.5 }}>
           Con cuenta: compartís la casa y las fotos se leen con IA. Sin cuenta: todo queda solo en este dispositivo, y después podés pasarlo a tu cuenta con una copia.
         </div>
+        <a href="/privacidad.html" style={{ fontSize: '13px', color: 'var(--text2)' }}>Privacidad y uso</a>
       </div>
     </div>
   );
