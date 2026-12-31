@@ -158,6 +158,7 @@ export default function Mas({
         )}
       </section>
 
+      <p className="importador-texto"><a href="/privacidad.html">Privacidad y uso</a></p>
       {onLogout && <button className="btn btn-ghost" onClick={onLogout}>{modoLocal ? 'Ingresar con una cuenta' : 'Cerrar sesión'}</button>}
     </div>
   );
