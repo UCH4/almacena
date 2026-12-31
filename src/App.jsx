@@ -29,7 +29,7 @@ import { useHouse } from './hooks/useHouse';
 import { useDataSync } from './hooks/useDataSync';
 import { useBalances } from './hooks/useBalances';
 import { useAvisos } from './hooks/useAvisos';
-import { avisarCompra, dejarDeAvisar } from './services/avisos';
+import { avisarCompra, avisarPago, dejarDeAvisar } from './services/avisos';
 import { unsubscribeUser } from './services/pushNotifications';
 import { useImportador, tomarCompartidos } from './hooks/useImportador';
 
@@ -134,12 +134,12 @@ export default function App() {
   const handleMarkAllRead = () => intentar(() => dbProvider.markNotificationsRead(house.id, notifications), '✅ Avisos marcados como leídos');
   const handleUpdateCategories = (cats) => intentar(() => dbProvider.updateHouseCategories(house.id, cats), '✅ Categorías actualizadas');
   const handleUpdateHouse = (cambios, exito) => intentar(() => dbProvider.updateHouseFields(house.id, cambios), exito);
-  const handleSaldarDeudas = (pago) => intentar(
-    () => dbProvider.saldarDeudas(house.id, pago, {
-      de: getUserName(pago.fromUser, house.membersInfo), a: getUserName(pago.toUser, house.membersInfo)
-    }),
-    '✅ Pago registrado'
-  );
+  const handleSaldarDeudas = async (pago) => {
+    const nombres = { de: getUserName(pago.fromUser, house.membersInfo), a: getUserName(pago.toUser, house.membersInfo) };
+    const ok = await intentar(() => dbProvider.saldarDeudas(house.id, pago, nombres), '✅ Pago registrado');
+    if (ok) avisarPago(house, nombres.de, nombres.a, pago.amount);
+    return ok;
+  };
 
   const handleViewPurchaseDetail = (purchase) => {
     setSelectedPurchase(purchase);

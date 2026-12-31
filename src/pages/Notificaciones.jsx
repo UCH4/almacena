@@ -56,7 +56,7 @@ export default function Notificaciones({ notifications, onMarkAllRead, house, pr
               📡 Notificaciones push
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text2)' }}>
-              Te avisa con la app cerrada lo que vence hoy o mañana y las compras que cargan los demás
+              Te avisa con la app cerrada lo que vence hoy o mañana y las compras y pagos que cargan los demás
             </div>
           </div>
           <button

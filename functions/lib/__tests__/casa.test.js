@@ -3,8 +3,9 @@ import worker from '../../gemini-worker.js';
 import { avisarCompra, avisarVencimientos, guardarCopia, leerCopias, sincronizarAvisos, textoDeVencimientos } from '../casa.js';
 
 const mandados = [];
+const titulos = [];
 let estado = 201;
-vi.mock('../push.js', () => ({ enviarPush: vi.fn(), mandarA: vi.fn(async (_e, sub, aviso) => { mandados.push([sub.endpoint, aviso.body]); return estado; }) }));
+vi.mock('../push.js', () => ({ enviarPush: vi.fn(), mandarA: vi.fn(async (_e, sub, aviso) => { mandados.push([sub.endpoint, aviso.body]); titulos.push(aviso.title); return estado; }) }));
 
 function kv() {
   const m = new Map();
@@ -43,6 +44,9 @@ describe('avisos de la casa', () => {
     await sincronizarAvisos(env, { houseId: 'h', subscription: sub('b') }, beto);
     expect(await avisarCompra(env, { houseId: 'h', mensaje: 'Ana cargó $10' }, ana)).toEqual({ enviados: 1 });
     expect(mandados).toEqual([['https://push/b', 'Ana cargó $10']]);
+    await avisarCompra(env, { houseId: 'h', mensaje: 'Ana le pagó $5 a Beto', tipo: 'pago' }, ana);
+    expect(titulos.slice(-2)).toEqual(['🛒 Compra nueva', '💸 Pago registrado']);
+    expect(mandados).toHaveLength(2);
   });
   it('no le avisa a quien se fue de la casa y borra destinos muertos', async () => {
     await sincronizarAvisos(env, { houseId: 'h', subscription: sub('b') }, beto);

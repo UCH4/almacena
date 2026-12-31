@@ -30,7 +30,7 @@ it('junta las compras seguidas en un aviso y no avisa si vive solo', () => {
   const c = (total) => ({ total, comercio: 'Coto', estado: 'confirmada' });
   m.avisarCompra(casa, 'Ana', c(1000)); m.avisarCompra(casa, 'Ana', c(500)); m.avisarCompra(casa, 'Ana', { ...c(9), estado: 'pendiente' });
   vi.advanceTimersByTime(9000);
-  expect(pedir.mock.calls).toEqual([['/compra', { houseId: 'h', mensaje: 'Ana cargó 2 compras por $1.500' }, { ms: 10000 }]]);
+  expect(pedir.mock.calls).toEqual([['/compra', { houseId: 'h', mensaje: 'Ana cargó 2 compras por $1.500', tipo: 'compra' }, { ms: 10000, keepalive: true }]]);
   m.avisarCompra({ id: 'h', members: ['a'] }, 'Ana', c(1)); vi.advanceTimersByTime(9000);
   expect(pedir).toHaveBeenCalledTimes(1);
 });
@@ -40,4 +40,10 @@ it('no sube una copia armada con datos incompletos', async () => {
   expect(pedir).toHaveBeenCalledTimes(1);
   await m.copiaSemanal(casa, async () => ({ purchases: [], products: [] }));
   expect(pedir.mock.calls.at(-1)[1].copia.app).toBe('alacena');
+});
+it('avisa cuando alguien salda, en el momento', () => {
+  m.avisarPago({ id: 'h', members: ['a', 'b'] }, 'Beto', 'Ana', 7000);
+  expect(pedir.mock.calls[0].slice(0, 2)).toEqual(['/compra', { houseId: 'h', mensaje: 'Beto le pagó $7.000 a Ana', tipo: 'pago' }]);
+  m.avisarPago({ id: 'h', members: ['a'] }, 'Beto', 'Ana', 1);
+  expect(pedir).toHaveBeenCalledTimes(1);
 });

@@ -58,11 +58,12 @@ async function avisar(env, houseId, miembros, aviso, menos) {
   return enviados.filter(e => e === true).length;
 }
 
+/** Compra cargada o deuda saldada: le llega a todos menos a quien la registró. */
 export async function avisarCompra(env, body, quien) {
   const miembros = await miembrosDe(env, body.houseId, quien);
   const mensaje = corto(body.mensaje, 160);
   if (!mensaje) throw new ErrorHttp(400, 'Falta el mensaje.');
-  return { enviados: await avisar(env, body.houseId, miembros, { title: '🛒 Compra nueva', body: mensaje, tag: 'compra' }, quien.uid) };
+  return { enviados: await avisar(env, body.houseId, miembros, { ...(body.tipo === 'pago' ? { title: '💸 Pago registrado', tag: 'pago' } : { title: '🛒 Compra nueva', tag: 'compra' }), body: mensaje }, quien.uid) };
 }
 
 export function textoDeVencimientos(vencen, hoy) {
