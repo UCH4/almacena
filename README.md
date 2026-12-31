@@ -232,7 +232,6 @@ App.jsx
       ├── Sidebar.jsx
       ├── MobileTabs.jsx
       ├── Login.jsx / ProfileSetup.jsx / HouseSetup.jsx
-      ├── AdBanner.jsx
       ├── ConnectivityIndicator.jsx
       ├── ErrorBoundary.jsx
       ├── LoadingSkeleton.jsx

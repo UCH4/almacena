@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import AdBanner from '../components/AdBanner';
 import { emojiProducto } from '../services/emojis';
 import { porVencer } from '../services/vencimientos';
 import { getUserName } from '../services/nombres';
@@ -223,7 +222,6 @@ export default function Dashboard({
         </div>
       </div>
 
-      <AdBanner />
 
       <div className="mt-16 grid-2">
         {/* STOCK BAJO */}

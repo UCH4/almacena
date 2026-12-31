@@ -1,6 +1,5 @@
 import { useState, useMemo } from 'react';
 import { dbProvider } from '../db/dbProvider';
-import AdBanner from '../components/AdBanner';
 import Presupuesto from '../components/Presupuesto';
 import { getUserName } from '../services/nombres';
 import { claveMes, claveMesActual } from '../services/fechas';
@@ -286,7 +285,6 @@ export default function Gastos({ purchases, balances, onSaldarDeudas, onUpdateHo
 
       <Presupuesto key={house.id} purchases={purchases} house={house} mes={monthFilter} onMes={setMonthFilter} onUpdateHouse={onUpdateHouse} />
 
-      <AdBanner />
 
       <div className="card">
         <div className="flex-between mb-16">
