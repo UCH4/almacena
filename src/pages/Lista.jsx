@@ -1,9 +1,20 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { buscarEnCatalogo, normalizarNombre } from '../services/categories';
+import { pesos } from '../services/dinero';
+import { calcularPrecios, precioPara } from '../services/precios';
+
+/** "Más barato en Día: $1.700" si hay para comparar; si no, el último precio pagado. */
+function textoDePrecio(p) {
+  if (!p) return '';
+  const { precio, comercio } = p.comercios.length > 1 ? p.comercios[0] : p.ultimo;
+  const valor = `${pesos(precio)}${p.unidad === 'un' ? '' : ` / ${p.unidad}`}`;
+  return p.comercios.length > 1 ? `Más barato en ${comercio}: ${valor}` : `Última vez: ${valor} en ${comercio}`;
+}
 
 /** Lista del súper compartida. Cada ítem es un campo propio, así dos personas pueden tildar a la vez. */
-export default function Lista({ house, products, onUpdateHouse, showToast }) {
+export default function Lista({ house, products, purchases, onUpdateHouse, showToast }) {
   const [nombre, setNombre] = useState('');
+  const precios = useMemo(() => calcularPrecios(purchases, house.preciosIguales), [purchases, house.preciosIguales]);
   const items = Object.entries(house.listaCompras || {})
     .map(([id, i]) => ({ id, ...i }))
     .sort((a, b) => Number(a.listo) - Number(b.listo) || a.creado - b.creado);
@@ -69,7 +80,7 @@ export default function Lista({ house, products, onUpdateHouse, showToast }) {
           <div key={i.id} className={`item-lista ${i.listo ? 'listo' : ''}`}>
             <label>
               <input type="checkbox" checked={i.listo} onChange={() => onUpdateHouse([[['listaCompras', i.id, 'listo'], !i.listo]])} />
-              <span>{i.nombre}</span>
+              <span>{i.nombre}<small>{!i.listo && textoDePrecio(precioPara(i.nombre, precios, house.preciosIguales))}</small></span>
             </label>
             <button className="ocr-del" aria-label={`Quitar ${i.nombre}`} onClick={() => onUpdateHouse([[['listaCompras', i.id], undefined]])}>×</button>
           </div>

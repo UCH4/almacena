@@ -76,6 +76,7 @@ export default function Mas({
 
       <div className="accesos mb-16">
         <button className="btn btn-secondary" onClick={() => setActivePage('recetas')}>🍽️ Recetas</button>
+        <button className="btn btn-secondary" onClick={() => setActivePage('precios')}>🏷️ Precios</button>
         <button className="btn btn-secondary" onClick={() => setActivePage('notificaciones')}>🔔 Avisos{unreadNotifs > 0 && ` (${unreadNotifs})`}</button>
         <button className="btn btn-secondary" onClick={() => setActivePage('actividad')}>📋 Actividad</button>
         <button className="btn btn-secondary" onClick={() => setActivePage('ayuda')}>❓ Ayuda</button>

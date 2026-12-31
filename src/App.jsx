@@ -10,6 +10,7 @@ import Stock from './pages/Stock';
 import Gastos from './pages/Gastos';
 import Recetas from './pages/Recetas';
 import Notificaciones from './pages/Notificaciones';
+import Precios from './pages/Precios';
 import Actividad from './pages/Actividad';
 import Lista from './pages/Lista';
 import Mas from './pages/Mas';
@@ -34,6 +35,8 @@ import { useImportador, tomarCompartidos } from './hooks/useImportador';
 
 export default function App() {
   const [activePage, setActivePage] = useState('dashboard');
+  // Cada pantalla abre desde arriba, no donde quedó la anterior.
+  useEffect(() => { window.scrollTo(0, 0); }, [activePage]);
   const [selectedPurchase, setSelectedPurchase] = useState(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
 
@@ -290,11 +293,13 @@ export default function App() {
             user={user}
           />
         )}
+        {activePage === 'precios' && <Precios house={house} purchases={purchases} onUpdateHouse={handleUpdateHouse} />}
         {activePage === 'actividad' && (
           <Actividad house={house} />
         )}
         {activePage === 'lista' && (
-          <Lista house={house} products={products} onUpdateHouse={handleUpdateHouse} showToast={showToast} />
+          <Lista
+            purchases={purchases} house={house} products={products} onUpdateHouse={handleUpdateHouse} showToast={showToast} />
         )}
         {activePage === 'mas' && (
           <Mas
