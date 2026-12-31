@@ -83,6 +83,14 @@ export default function Mas({
       </div>
 
       <section className="card mb-16">
+        <div className="card-title mb-8">🔔 Avisos en este dispositivo</div>
+        <p className="importador-texto">{modoLocal
+          ? 'Para que te avise cuando alguien compra o paga, tenés que ingresar con una cuenta. Antes de cambiar, exportá una copia desde acá abajo.'
+          : 'Te avisa con la app cerrada cuando alguien de la casa compra o paga, y lo que está por vencer.'}</p>
+        {!modoLocal && <button className="btn btn-primary btn-sm" onClick={() => setActivePage('notificaciones')}>Configurar avisos</button>}
+      </section>
+
+      <section className="card mb-16">
         <div className="card-title mb-12">🌙 Aspecto</div>
         <div className="toggle-wrap" style={{ width: 'fit-content' }}>
           {[['auto', 'Automático'], ['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro']].map(([k, n]) => (
