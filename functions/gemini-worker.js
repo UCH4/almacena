@@ -4,9 +4,10 @@ import { ErrorHttp } from './lib/errores.js';
 import { responderPrompt } from './lib/ia.js';
 import { leerTicket } from './lib/ticket.js';
 import { leerVencimientos } from './lib/vencimiento.js';
+import { registrarError } from './lib/error.js';
 import { enviarPush } from './lib/push.js';
 
-const RUTAS = { '/': responderPrompt, '/ticket': leerTicket, '/vencimientos': leerVencimientos, '/push': enviarPush };
+const RUTAS = { '/': responderPrompt, '/ticket': leerTicket, '/vencimientos': leerVencimientos, '/push': enviarPush, '/error': registrarError };
 const MAX_CUERPO = 9 * 1024 * 1024;
 
 function cors(request, env) {

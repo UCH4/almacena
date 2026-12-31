@@ -1452,3 +1452,12 @@ td .product-cat {
 [data-tema="oscuro"] .alacena .estante { background: #3A3029; border-bottom-color: #5E432E; }
 [data-tema="oscuro"] :is(.alacena .estante-nombre, .alacena .estante-vacio) { color: #DCC3A6; }
 [data-tema="oscuro"] .plato { border-color: #D9DBDC; }
+
+.receta-para { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.receta-ingredientes .poco span { color: var(--orange); font-weight: 600; }
+.cierre-titulo { text-align: center; font-family: var(--font-display); font-size: 22px; margin-bottom: 6px; }
+.cierre { list-style: none; }
+.cierre li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px dashed var(--border2); }
+.cierre li > span { flex: 1; min-width: 0; font-weight: 600; }
+.cierre small { display: block; font-weight: 400; color: var(--text2); }
+.cierre .form-input { width: 84px; text-align: right; }

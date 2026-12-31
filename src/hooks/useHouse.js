@@ -5,45 +5,43 @@ export function useHouse(user, showToast) {
   const [house, setHouse] = useState(null);
   const [userHouses, setUserHouses] = useState([]);
   const [inviteCode, setInviteCode] = useState(null);
-  const [cargandoCasa, setCargandoCasa] = useState(true);
+  const [cargadoPara, setCargadoPara] = useState(null); // uid cuya casa ya se buscó
 
   useEffect(() => {
-    if (!user) {
-      setHouse(null);
-      setUserHouses([]);
-      setCargandoCasa(true);
-      return;
-    }
-
-    if (!user.uid) return;
+    if (!user?.uid) return;
+    let vigente = true; // si se cambia de cuenta mientras carga, no mostrar la casa anterior
 
     const initHouse = async () => {
+      let casa = null;
       try {
         const houses = await dbProvider.getUserHouses(user.uid);
+        if (!vigente) return;
         setUserHouses(houses);
 
         if (user.activeHouseId) {
           const houseData = houses.find(h => h.id === user.activeHouseId) || await dbProvider.getHouse(user.activeHouseId);
-          setHouse(houseData || null);
+          casa = houseData || null;
           if (houseData && (!user.houseIds || !user.houseIds.includes(user.activeHouseId))) {
             const updatedHouseIds = [...(user.houseIds || []), user.activeHouseId];
             await dbProvider.saveUserProfile(user.uid, { houseIds: updatedHouseIds });
           }
         } else if (houses.length > 0) {
           const firstHouse = houses[0];
-          setHouse(firstHouse);
+          casa = firstHouse;
           await dbProvider.saveUserProfile(user.uid, { activeHouseId: firstHouse.id });
-        } else {
-          setHouse(null);
         }
       } catch (e) {
         console.error('Error loading house:', e);
       } finally {
-        setCargandoCasa(false);
+        if (vigente) {
+          setHouse(casa);
+          setCargadoPara(user.uid);
+        }
       }
     };
 
     initHouse();
+    return () => { vigente = false; };
   }, [user?.uid]);
 
   const handleCreateHouse = useCallback(async (houseName) => {
@@ -105,8 +103,9 @@ export function useHouse(user, showToast) {
     }
   }, [user, showToast]);
 
+  const cargandoCasa = !user?.uid || cargadoPara !== user.uid;
   return {
-    house, setHouse, userHouses, inviteCode, cargandoCasa,
+    house: cargandoCasa ? null : house, setHouse, userHouses, inviteCode, cargandoCasa,
     handleCreateHouse, handleCloseInviteModal, handleJoinHouse,
     handleLeaveHouse, handleSwitchHouse
   };

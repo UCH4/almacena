@@ -68,7 +68,7 @@ describe('identidad', () => {
     await expect(verificar('basura')).rejects.toMatchObject({ status: 401 });
   });
   it('el Worker rechaza pedidos sin sesión en todas las rutas', async () => {
-    for (const ruta of ['/', '/ticket', '/vencimientos', '/push']) {
+    for (const ruta of ['/', '/ticket', '/vencimientos', '/push', '/error']) {
       const r = await worker.fetch(new Request(`https://w${ruta}`, { method: 'POST', body: '{}' }), { FIREBASE_PROJECT_ID: 'proy' });
       expect(r.status).toBe(401);
     }

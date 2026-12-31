@@ -21,6 +21,7 @@ import { dbProvider, isFirebaseActive } from './db/dbProvider';
 import { modoLocalElegido } from './db/modo';
 import { getUserName } from './services/nombres';
 import { pesos } from './services/dinero';
+import { reportarError } from './services/errores';
 import { useToast } from './hooks/useToast';
 import { useAuth } from './hooks/useAuth';
 import { useHouse } from './hooks/useHouse';
@@ -83,6 +84,7 @@ export default function App() {
       return true;
     } catch (err) {
       console.error(err);
+      reportarError('accion', err);
       showToast(`❌ ${err.message}`, 'error');
       return false;
     }

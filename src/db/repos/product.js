@@ -18,7 +18,7 @@ export function subscribeToProducts(houseId, callback) {
 }
 
 /** Incrementos en vez de transacción: así también se puede consumir sin conexión. */
-async function descontar(houseId, consumos, userMeta, origen) {
+async function descontar(houseId, consumos, userMeta) {
   const batch = writeBatch(db);
   const hechos = [];
   for (const c of consumos) {
@@ -29,17 +29,6 @@ async function descontar(houseId, consumos, userMeta, origen) {
     if (!(usado > 0)) continue;
     // Al terminarse, el vencimiento deja de valer: la próxima compra trae otro.
     batch.update(ref, { stock: increment(-usado), _editedBy: userMeta, ...(usado === datos.stock && { vence: '' }) });
-    batch.set(doc(collection(ref, 'stockMovements')), {
-      type: 'consume',
-      amount: usado,
-      unit: datos.unit || 'unidades',
-      previousStock: datos.stock,
-      newStock: Math.round((datos.stock - usado) * 1000) / 1000,
-      userId: userMeta?.uid || 'system',
-      userName: userMeta?.displayName || 'Sistema',
-      source: { type: origen, id: null },
-      timestamp: serverTimestamp()
-    });
     hechos.push({ id: c.id, nombre: datos.nombre, usado });
   }
   if (!hechos.length) throw new Error('No queda stock para descontar.');
@@ -49,7 +38,7 @@ async function descontar(houseId, consumos, userMeta, origen) {
 }
 
 export async function consumeProduct(houseId, productId, amount, userMeta) {
-  const [h] = await descontar(houseId, [{ id: productId, amount }], userMeta, 'manual');
+  const [h] = await descontar(houseId, [{ id: productId, amount }], userMeta);
   await writeAuditEntry(houseId, {
     action: 'update',
     entityType: 'products',
@@ -62,26 +51,11 @@ export async function consumeProduct(houseId, productId, amount, userMeta) {
 
 export async function reponerProducto(houseId, productId, amount, userMeta) {
   const ref = doc(db, 'houses', houseId, 'products', productId);
-  const datos = (await getDoc(ref)).data();
-  if (!datos) throw new Error('El producto no existe.');
-  const batch = writeBatch(db);
-  batch.update(ref, { stock: increment(amount), _editedBy: userMeta });
-  batch.set(doc(collection(ref, 'stockMovements')), {
-    type: 'add',
-    amount,
-    unit: datos.unit || 'unidades',
-    previousStock: datos.stock,
-    newStock: Math.round((datos.stock + amount) * 1000) / 1000,
-    userId: userMeta?.uid || 'system',
-    userName: userMeta?.displayName || 'Sistema',
-    source: { type: 'manual', id: null },
-    timestamp: serverTimestamp()
-  });
-  await enviar(batch.commit());
+  await enviar(updateDoc(ref, { stock: increment(amount), _editedBy: userMeta }));
 }
 
 export async function consumeMultipleProducts(houseId, consumptions, userMeta) {
-  const hechos = await descontar(houseId, consumptions, userMeta, 'recipe');
+  const hechos = await descontar(houseId, consumptions, userMeta);
   await writeAuditEntry(houseId, {
     action: 'update',
     entityType: 'products',
@@ -101,19 +75,6 @@ export async function addProduct(houseId, product, userMeta) {
     stock,
     _editedBy: userMeta,
     createdAt: serverTimestamp()
-  }));
-
-  const movementRef = doc(collection(db, 'houses', houseId, 'products', newProductRef.id, 'stockMovements'));
-  await enviar(setDoc(movementRef, {
-    type: 'add',
-    amount: stock,
-    unit: product.unit || 'unidades',
-    previousStock: 0,
-    newStock: stock,
-    userId: userMeta?.uid || 'system',
-    userName: userMeta?.displayName || 'Sistema',
-    source: { type: 'manual', id: null },
-    timestamp: serverTimestamp()
   }));
 
   await writeAuditEntry(houseId, {

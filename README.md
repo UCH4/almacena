@@ -78,6 +78,15 @@ Collaborative household inventory, expense tracking, and cost-splitting PWA.
 - **Decision:** `mockDb` implements the same interface as `firebaseDb` on `localStorage`. A backup file moves data to an account.
 - **Trade-off:** No AI and no sharing in this mode.
 
+### ADR-8: Stay on the free tiers
+- **Decision:** Keep Firebase Spark and Cloudflare Workers. No per-product movement history, long-lived cache for hashed assets, and service worker updates that reuse unchanged files.
+- **Measured (2026-12-31):** a photo receipt uses about 73 Workers AI neurons, four AI recipes 120–145, a weekly plan about 45, out of 10,000 free per day.
+- **Trade-off:** No deletion of old activity entries: deleting costs more operations than the storage it frees.
+
+### ADR-9: Diets are enforced in code, not in the prompt
+- **Context:** Asked for vegetarian and gluten-free recipes, the model still proposed tuna and pasta.
+- **Decision:** `rompeDieta()` filters every AI recipe and replaces offending meals in the weekly plan with ones from the built-in recipes.
+
 ---
 
 ## Data Model
@@ -152,15 +161,7 @@ houses/{houseId}/products/{productId}
   └── createdAt: Timestamp
 
 houses/{houseId}/products/{productId}/stockMovements/{movementId}
-  ├── type: 'add' | 'consume'
-  ├── amount: number
-  ├── unit: string
-  ├── previousStock: number
-  ├── newStock: number
-  ├── userId: string
-  ├── userName: string
-  ├── source: { type: 'purchase'|'recipe'|'manual', id: string? }
-  └── timestamp: Timestamp
+  └── (histórico: ya no se escribe, ninguna pantalla lo leía)
 
 houses/{houseId}/notifications/{notificationId}
   ├── tipo: 'stock' | 'deuda' | 'push'

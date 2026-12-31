@@ -20,6 +20,10 @@ Pedido: `{ imagen }`. Respuesta: `{ productos: [{ nombre, fecha }] }`, con `fech
 
 Recetas y plan semanal. Pedido: `{ prompt, temperature?, maxTokens?, model? }`. Respuesta sin cambios: `{ candidates: [{ content: { parts: [{ text }] } }] }`.
 
+## `POST /error`
+
+Pedido: `{ origen, mensaje, pila[] }`, ya sin datos personales. Queda en los registros del Worker. Respuesta: `{ ok: true }`.
+
 ## `POST /push`
 
 Pedido: `{ subscription, title, body?, url?, tag? }`. El `endpoint` debe pertenecer a un servicio de push conocido.

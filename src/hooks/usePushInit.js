@@ -11,8 +11,11 @@ export function usePushInit(houseId, userId) {
 
     const initPush = async () => {
       const subscription = await subscribeUser();
-      if (subscription) {
+      // Solo si cambió: antes se reescribía en cada apertura.
+      const clave = subscription && `${houseId}|${userId}|${subscription.endpoint}`;
+      if (subscription && localStorage.getItem('alacena_push_guardada') !== clave) {
         await saveSubscriptionToFirestore(subscription, dbProvider, houseId, userId);
+        localStorage.setItem('alacena_push_guardada', clave);
       }
     };
 

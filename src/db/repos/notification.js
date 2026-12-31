@@ -3,7 +3,6 @@ import {
   query, where, orderBy, limit, onSnapshot, writeBatch, serverTimestamp
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { writeAuditEntry } from './audit';
 import { formatFecha } from '../../services/fechas';
 
 export function subscribeToNotifications(houseId, callback) {
@@ -24,7 +23,7 @@ export function subscribeToAuditLog(houseId, callback) {
   const q = query(
     collection(db, 'houses', houseId, 'auditLog'),
     orderBy('timestamp', 'desc'),
-    limit(100)
+    limit(50)
   );
   return onSnapshot(q, (snapshot) => {
     const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -34,9 +33,9 @@ export function subscribeToAuditLog(houseId, callback) {
   });
 }
 
-export async function markNotificationsRead(houseId, notifications, userMeta) {
+export async function markNotificationsRead(houseId, notifications) {
+  if (notifications.every(n => n.leida)) return;
   const batch = writeBatch(db);
-  const unreadCount = notifications.filter(n => !n.leida).length;
   notifications.forEach(n => {
     if (!n.leida) {
       const notifRef = doc(db, 'houses', houseId, 'notifications', n.id);
@@ -44,17 +43,6 @@ export async function markNotificationsRead(houseId, notifications, userMeta) {
     }
   });
   await batch.commit();
-
-  if (unreadCount > 0) {
-    await writeAuditEntry(houseId, {
-      action: 'update',
-      entityType: 'notifications',
-      entityId: 'batch',
-      userId: userMeta?.uid || 'system',
-      userName: userMeta?.displayName || 'Sistema',
-      summary: `Marcó ${unreadCount} notificaciones como leídas`
-    });
-  }
 }
 
 export async function savePushSubscription(houseId, userId, subscription) {

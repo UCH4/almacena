@@ -31,7 +31,7 @@ export function subscribeToPurchases(houseId, callback) {
  * Agrega al lote los efectos en saldos y stock de pasar una compra de `antes` a `despues`.
  * Usa incrementos atómicos: dos personas cargando a la vez no se pisan, y funciona sin conexión.
  */
-async function agregarEfectos(batch, houseId, purchaseId, antes, despues, userMeta) {
+async function agregarEfectos(batch, houseId, antes, despues, userMeta) {
   const [casaSnap, productosSnap] = await Promise.all([getDoc(refCasa(houseId)), getDocs(colProductos(houseId))]);
   const casa = casaSnap.data() || {};
 
@@ -46,18 +46,6 @@ async function agregarEfectos(batch, houseId, purchaseId, antes, despues, userMe
     const ref = producto ? doc(colProductos(houseId), producto.id) : doc(colProductos(houseId));
     if (producto) batch.update(ref, { stock: increment(delta), _editedBy: userMeta });
     else batch.set(ref, { ...nuevo, _editedBy: userMeta, createdAt: serverTimestamp() });
-    const previo = producto?.stock || 0;
-    batch.set(doc(collection(ref, 'stockMovements')), {
-      type: delta > 0 ? 'add' : 'consume',
-      amount: Math.abs(delta),
-      unit: producto?.unit || nuevo.unit,
-      previousStock: previo,
-      newStock: Math.round((previo + delta) * 1000) / 1000,
-      userId: userMeta?.uid || 'system',
-      userName: userMeta?.displayName || 'Sistema',
-      source: { type: 'purchase', id: purchaseId },
-      timestamp: serverTimestamp()
-    });
   });
 }
 
@@ -69,7 +57,7 @@ export async function addPurchase(houseId, purchase, userMeta) {
   const batch = writeBatch(db);
   const ref = doc(colCompras(houseId));
   batch.set(ref, { ...purchase, _editedBy: userMeta, createdAt: serverTimestamp() });
-  await agregarEfectos(batch, houseId, ref.id, null, purchase, userMeta);
+  await agregarEfectos(batch, houseId, null, purchase, userMeta);
   auditar(batch, houseId, userMeta, 'create', ref.id, `Cargó compra de ${pesos(purchase.total)} en ${purchase.comercio}`);
   await enviar(batch.commit());
   return ref.id;
@@ -85,7 +73,7 @@ async function cambiarCompra(houseId, purchaseId, cambios, userMeta, describir) 
 
   const batch = writeBatch(db);
   batch.update(ref, { ...cambios, _editedBy: userMeta, updatedAt: serverTimestamp() });
-  await agregarEfectos(batch, houseId, purchaseId, antes, despues, userMeta);
+  await agregarEfectos(batch, houseId, antes, despues, userMeta);
   auditar(batch, houseId, userMeta, cambios.estado === 'anulada' ? 'delete' : 'update', purchaseId, describir(despues));
   await enviar(batch.commit());
 }
@@ -104,7 +92,7 @@ export async function saldarDeudas(houseId, pago, nombres, userMeta) {
   const ref = doc(colCompras(houseId));
   const settlement = armarPago(pago, nombres);
   batch.set(ref, { ...settlement, _editedBy: userMeta, createdAt: serverTimestamp() });
-  await agregarEfectos(batch, houseId, ref.id, null, settlement, userMeta);
+  await agregarEfectos(batch, houseId, null, settlement, userMeta);
   batch.set(doc(collection(db, 'houses', houseId, 'notifications')), {
     tipo: 'deuda',
     icon: '💰',

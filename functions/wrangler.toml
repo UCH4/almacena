@@ -3,6 +3,12 @@ main = "gemini-worker.js"
 compatibility_date = "2025-01-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Registros para encontrar fallas: solo lo que escribe el código, no cada pedido
+[observability]
+enabled = true
+[observability.logs]
+invocation_logs = false
+
 [ai]
 binding = "AI"
 

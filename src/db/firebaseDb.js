@@ -56,7 +56,7 @@ class FirebaseDb {
   deleteProduct(houseId, id) { return productos.deleteProduct(houseId, id, this.meta); }
 
   // Avisos
-  markNotificationsRead(houseId, lista) { return avisos.markNotificationsRead(houseId, lista, this.meta); }
+  markNotificationsRead(houseId, lista) { return avisos.markNotificationsRead(houseId, lista); }
   savePushSubscription(houseId, userId, sub) { return avisos.savePushSubscription(houseId, userId, sub); }
 }
 

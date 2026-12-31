@@ -19,6 +19,27 @@ export const MOMENTOS = {
   vianda: { nombre: 'Vianda', icono: '🍱', detalle: 'Para el trabajo o la facu', dias: 2, sirve: r => r.vianda && r.dura >= 2, paraIA: 'para llevar en un táper y recalentar o comer fría, que dure al menos 2 días en la heladera' }
 };
 export const DIETAS = { vegetariana: 'Vegetariana', 'sin-tacc': 'Sin TACC', 'sin-lactosa': 'Sin lactosa' };
+
+// Lo que cada dieta no admite. Ante la duda se descarta: la IA puede ignorar el pedido y esto es salud.
+const PROHIBIDO = {
+  vegetariana: /\b(carnes?|pollos?|pescados?|atun|merluza|salmon|sardinas?|caballa|anchoas?|mariscos?|camaron\w*|calamar\w*|jamon|salame|mortadela|panceta|tocino|cerdo|bondiola|asado|vacio|bifes?|nalga|cuadril|peceto|lomo|osobuco|matambre|chorizos?|morcillas?|salchichas?|pavo|cordero|higado|mondongo|gelatina|milanesas?|hamburguesas?|albondigas?|patitas?|suprema\w*|pechuga\w*|muslos?|caldo)\b/,
+  'sin-tacc': /\b(trigo|cebada|centeno|avena|granola|harinas?|semolas?|semolin|cuscus|cous|bulgur|burgol|seitan|malta|cerveza|fideos?|pastas?|spagh?ett?i\w*|tallarin\w*|mostachol\w*|tirabuzon\w*|penne|coditos?|noquis?|ravioles|sorrentinos|canelon\w*|lasana|pan|panes|pancitos?|tostad[ao]s?|galletit\w*|bizcoch\w*|budin\w*|tortas?|tartas?|empanadas?|pizzas?|masas?|tapas?|panqueques?|sandwich\w*|sanguch\w*|milanesas?|hamburguesas?|albondigas?|rebozad\w*|rebozador|pionono|salsa de soja|caldo|facturas?|medialunas?)\b/,
+  'sin-lactosa': /\b(leches?|quesos?|yogur\w*|yoghur\w*|manteca|crema|ricota|muzz?arella|mozzarella|parmesano|reggianito|casancrem|dulce de leche|flan|helados?|bechamel|salsa blanca|pure instantaneo)\b/
+};
+const PERMITIDO = {
+  vegetariana: /\b(caldo de verduras?|(hamburguesas?|milanesas?|albondigas?|medallon\w*) (de |con )?(soja|lentejas?|garbanzos?|berenjenas?|zapallitos?|porotos?|verduras?|espinaca|calabaza|quinoa|arroz|vegetarian\w*|veggie))\b/g,
+  'sin-tacc': /\b(tostada de arroz|galletit\w* de arroz|(harina|fecula|almidon|fideos?|pan|tortillas?) de (arroz|maiz|garbanzos?|mandioca|papa|almendras?))\b/g,
+  'sin-lactosa': /\b(leche de (coco|almendras?|soja|arroz|avena)|crema de coco|crema de verduras?)\b/g
+};
+const ACLARADO = { vegetariana: /vegetarian|vegano|vegana|veggie/, 'sin-tacc': /sin tacc|sin gluten|libre de gluten|apto celiac/, 'sin-lactosa': /sin lactosa|deslactosad|vegano|vegana/ };
+
+/** Si un ingrediente o una comida rompe alguna de las dietas elegidas. */
+export const rompeDieta = (texto, dietas) => dietas.some(d => {
+  const t = normalizarNombre(texto);
+  return !ACLARADO[d].test(t) && PROHIBIDO[d].test(t.replace(PERMITIDO[d], ' '));
+});
+const recetaApta = (r, dietas) => !rompeDieta(r.nombre, dietas) && !r.ingredientes.some(i => rompeDieta(i.nombre, dietas));
+
 export const GRUPOS = [['Verduras y frutas', 'v'], ['Proteínas', 'p'], ['Hidratos', 'h']];
 
 export const preferenciasDe = (user) => ({
@@ -63,14 +84,20 @@ const enBase = (cantidad, unidad) => {
   return [cantidad, unidad === 'unidades' ? 'un' : unidad];
 };
 
-/** Cuánto descontar de un producto, en su unidad. null si no se puede saber. */
-export function cantidadADescontar({ cantidad, unidad }, producto) {
+// Peso medio de una unidad, en gramos, para lo que se compra por kilo. Se confirma al terminar de cocinar.
+const PESO = { banana: 120, tomat: 130, cebolla: 150, papa: 180, batata: 250, zanahoria: 90, morron: 180, zapallito: 200, manzana: 170, naranja: 180, limon: 100, pera: 170, berenjena: 280, palta: 200, choclo: 200 };
+
+/** Cuánto pide la receta, en la unidad del producto, aunque no alcance. null si no se puede saber. */
+function cantidadNecesaria({ nombre, cantidad, unidad }, producto) {
   if (!(cantidad > 0)) return null;
   const [pedida, base] = enBase(cantidad, unidad);
   const [porUnidad, baseProducto] = enBase(1, producto.unit);
   let n = null;
   if (base === baseProducto) {
     n = pedida / porUnidad;
+  } else if (base === 'un' && baseProducto === 'g') {
+    const peso = PESO[palabras(nombre || '')[0]];
+    if (peso) n = (pedida * peso) / porUnidad;
   } else if (baseProducto === 'un') {
     // Un paquete: se usa la proporción según el tamaño que figura en el nombre ("500g", "1.5L").
     const m = /(\d+(?:[.,]\d+)?)\s*(kg|g|gr|l|lt|ml|cc)\b/i.exec(producto.nombre);
@@ -80,8 +107,25 @@ export function cantidadADescontar({ cantidad, unidad }, producto) {
       if (baseTamano === base && tamano > 0) n = pedida / tamano;
     }
   }
-  if (n === null) return null;
-  return Math.min(producto.stock, Math.round(n * 100) / 100) || null;
+  return n === null ? null : Math.round(n * 100) / 100;
+}
+
+/** Cuánto descontar de un producto, en su unidad. null si no se puede saber. */
+export function cantidadADescontar(ingrediente, producto) {
+  const n = cantidadNecesaria(ingrediente, producto);
+  return n === null ? null : Math.min(producto.stock, n) || null;
+}
+
+/** Productos que usa la receta, sin repetir, con lo que se descontaría de cada uno. */
+export function productosUsados(receta) {
+  const usados = new Map();
+  receta.ingredientes.filter(i => i.producto).forEach(i => {
+    const { id, nombre, unit, stock } = i.producto;
+    const previo = usados.get(id)?.amount || 0;
+    const suma = previo + (cantidadADescontar(i, i.producto) || 0);
+    usados.set(id, { id, nombre, unit, stock, amount: Math.min(stock, Math.round(suma * 100) / 100) });
+  });
+  return [...usados.values()];
 }
 
 /** Lleva una receta propia o de la IA a la misma forma. Devuelve null si no sirve. */
@@ -126,12 +170,15 @@ export function adaptarReceta(receta, { actividad, personas, dias = 1, products 
     const cruda = i.cantidad ? i.cantidad * factor : undefined;
     const paso = i.unidad === 'un' ? 0.5 : cruda >= 50 ? 10 : 5;
     const cantidad = cruda ? Math.max(paso, Math.round(cruda / paso) * paso) : undefined;
-    return { ...i, cantidad, producto: buscarEnStock(i.nombre, products) };
+    const producto = buscarEnStock(i.nombre, products);
+    const necesaria = producto && cantidadNecesaria({ ...i, cantidad }, producto);
+    return { ...i, cantidad, producto, noAlcanza: Boolean(necesaria) && necesaria > producto.stock };
   });
   return {
     ...receta, ingredientes, rinde: personas * dias, dias,
     aprovecha: [...new Set(ingredientes.filter(i => i.producto && porVencer(i.producto)).map(i => i.producto.nombre))],
-    faltan: ingredientes.filter(i => !i.producto).map(i => i.nombre)
+    faltan: ingredientes.filter(i => !i.producto).map(i => i.nombre),
+    noAlcanzan: ingredientes.filter(i => i.noAlcanza).map(i => i.nombre)
   };
 }
 
@@ -141,7 +188,7 @@ const distancia = (a, b) => a.reduce((acc, n, i) => acc + Math.abs(n - b[i]), 0)
 export function sugerir(products, { actividad, dietas, momento = 'normal', dias = 1 }, personas, lista = RECETAS.map(normalizarReceta)) {
   const objetivo = ACTIVIDADES[actividad].plato;
   return lista
-    .filter(r => r.ia || (dietas.every(d => r.aptas.includes(d)) && (r.momento === 'desayuno' || (MOMENTOS[momento].sirve(r) && r.dura >= dias))))
+    .filter(r => r.ia ? recetaApta(r, dietas) : (dietas.every(d => r.aptas.includes(d)) && (r.momento === 'desayuno' || (MOMENTOS[momento].sirve(r) && r.dura >= dias))))
     .map(r => adaptarReceta(r, { actividad, personas, dias: Math.min(dias, r.dura), products }))
     .map(r => ({
       ...r,

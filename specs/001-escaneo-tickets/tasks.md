@@ -86,6 +86,9 @@
 - [X] T040 Vencimientos por foto en src/services/vencimientos.js, src/components/Vencimientos.jsx y functions/lib/vencimiento.js (FR-025, FR-026)
 - [X] T041 Recetario, plato según actividad, momentos y rendimiento en src/data/recetas.js, src/services/recetas.js y src/pages/Recetas.jsx (FR-027, FR-028)
 - [X] T042 Modo oscuro en src/services/tema.js y src/index.css (FR-029)
+- [X] T043 Cuántos comen, qué falta y descuento confirmado en src/components/CierreReceta.jsx (FR-030)
+- [X] T044 Filtro de dietas en src/services/recetas.js y src/services/gemini.js (FR-031)
+- [X] T045 Pruebas automáticas, registro de fallas y recorte de consumo (README, ADR-8)
 
 ## Dependencies & Execution Order
 

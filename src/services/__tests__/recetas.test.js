@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { RECETAS, RENDIMIENTO } from '../../data/recetas';
-import { sugerir, buscarEnStock, cantidadADescontar, normalizarReceta, armarPlan, armarTanda, consejoDePlato, ACTIVIDADES } from '../recetas';
+import { sugerir, buscarEnStock, cantidadADescontar, normalizarReceta, armarPlan, armarTanda, productosUsados, consejoDePlato, ACTIVIDADES } from '../recetas';
 
 const prod = (nombre, cat = 'despensa', unit = 'unidades', stock = 1) => ({ id: nombre, nombre, cat, unit, stock });
 const pref = (actividad = 'tranquila', dietas = []) => ({ actividad, dietas });
@@ -106,4 +106,23 @@ describe('momentos y rendimiento', () => {
     expect(primera).toMatchObject({ id: 'merluza', aprovecha: ['Merluza'] });
     expect(buscarEnStock('Merluza', [{ ...prod('Merluza', 'carnes'), vence: fecha(-1) }])).toBeNull();
   });
+});
+
+describe('qué necesito y qué usé', () => {
+  const receta = normalizarReceta({ nombre: 'Prueba', porciones: 2, plato: [50, 25, 25], pasos: ['x'], ingredientes: [{ nombre: 'Arroz', cantidad: 200, unidad: 'g' }, { nombre: 'Tomate', cantidad: 200, unidad: 'g' }, { nombre: 'Tomate', cantidad: 100, unidad: 'g' }] }, 0);
+  const stock = [{ ...prod('Arroz', 'despensa', 'kg', 0.3), id: 'a' }, { ...prod('Tomate', 'verduras', 'kg', 1), id: 't' }];
+  const para = (personas) => sugerir(stock, pref(), personas, [receta])[0];
+  it('avisa cuando hay pero no alcanza para esa cantidad de gente', () => {
+    expect(para(2).noAlcanzan).toEqual([]);
+    expect(para(4)).toMatchObject({ faltan: [], noAlcanzan: ['Arroz'] });
+  });
+  it('junta el mismo producto y nunca descuenta más de lo que hay', () => {
+    expect(productosUsados(para(2))).toMatchObject([{ id: 'a', amount: 0.2 }, { id: 't', amount: 0.3 }]);
+    expect(productosUsados(para(4))[0].amount).toBe(0.3);
+  });
+});
+
+it('estima en kilos lo que la receta pide por unidad', () => {
+  expect(cantidadADescontar({ nombre: 'Bananas', cantidad: 6, unidad: 'un' }, prod('Banana', 'verduras', 'kg', 1.5))).toBe(0.72);
+  expect(cantidadADescontar({ nombre: 'Kiwi', cantidad: 2, unidad: 'un' }, prod('Kiwi', 'verduras', 'kg', 1))).toBeNull();
 });

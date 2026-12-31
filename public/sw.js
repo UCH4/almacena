@@ -11,8 +11,12 @@ const COMPARTIDOS = 'alacena-compartidos';
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE).then(cache =>
-      // Sin repetidos: addAll rechaza todo el lote si encuentra uno
-      cache.addAll([...new Set(PRECACHE_MANIFEST.map(e => e.url))].map(u => new Request(u, { cache: 'reload' }))))
+      Promise.all([...new Set(PRECACHE_MANIFEST.map(e => e.url))].map(async (url) => {
+        // Los archivos de assets llevan huella en el nombre: si ya está, es idéntico y no se vuelve a bajar.
+        const previo = /(^|\/)assets\//.test(url) && await caches.match(url);
+        if (previo) return cache.put(url, previo);
+        return cache.add(new Request(url, { cache: 'reload' }));
+      })))
   );
 });
 

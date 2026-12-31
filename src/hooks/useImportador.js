@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dbProvider } from '../db/dbProvider';
 import { armarCompra, buscarDuplicado } from '../services/receipts/verificar';
+import { reportarError } from '../services/errores';
 
 /**
  * Cola de tickets. Vive en App para que la lectura siga aunque se cambie de página.
@@ -49,6 +50,7 @@ export function useImportador({ house, user, purchases }) {
         else await guardar(id, houseId, compra);
       } catch (e) {
         console.error('Ticket:', e);
+        reportarError('ticket', e.cause || e);
         cambiar(id, { estado: 'error', error: e.message, paso: '' });
       }
     }

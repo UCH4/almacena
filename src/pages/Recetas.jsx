@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { suggestRecipes, generateMealPlan } from '../services/gemini';
+import CierreReceta from '../components/CierreReceta';
 import { iaDisponible } from '../services/workerClient';
 import {
-  ACTIVIDADES, MOMENTOS, DIETAS, GRUPOS, preferenciasDe, sugerir, armarPlan, armarTanda, consejoDePlato, cantidadADescontar, normalizarReceta
+  ACTIVIDADES, MOMENTOS, DIETAS, GRUPOS, preferenciasDe, sugerir, armarPlan, armarTanda, consejoDePlato, productosUsados, rompeDieta, normalizarReceta
 } from '../services/recetas';
 
 const COLORES = ['var(--green)', 'var(--accent2)', 'var(--yellow)'];
@@ -17,12 +18,21 @@ function Plato({ plato, chico }) {
   );
 }
 
-function Detalle({ receta, actividad, onCerrar, onFaltantes, onCocinar }) {
+function Personas({ personas, onCambiar }) {
+  return (
+    <span className="personas">
+      <button className="btn btn-ghost btn-xs" aria-label="Menos personas" disabled={personas <= 1} onClick={() => onCambiar(personas - 1)}>−</button>
+      {personas} {personas === 1 ? 'persona' : 'personas'}
+      <button className="btn btn-ghost btn-xs" aria-label="Más personas" disabled={personas >= 12} onClick={() => onCambiar(personas + 1)}>+</button>
+    </span>
+  );
+}
+
+function Detalle({ receta, actividad, personas, onPersonas, onCerrar, onFaltantes, onCocinar }) {
   const [hechos, setHechos] = useState([]);
-  const usados = receta.ingredientes
-    .filter(i => i.producto)
-    .map(i => ({ id: i.producto.id, nombre: i.producto.nombre, unit: i.producto.unit, amount: cantidadADescontar(i, i.producto) }))
-    .filter(u => u.amount);
+  const [terminada, setTerminada] = useState(false);
+  const usados = productosUsados(receta);
+  const comprar = [...receta.faltan, ...receta.noAlcanzan];
 
   return (
     <div className="modal-overlay open" onClick={(e) => e.target === e.currentTarget && onCerrar()}>
@@ -31,6 +41,9 @@ function Detalle({ receta, actividad, onCerrar, onFaltantes, onCocinar }) {
           <div className="modal-title">{receta.nombre}</div>
           <button className="btn-close" onClick={onCerrar} aria-label="Cerrar">×</button>
         </div>
+        {terminada ? (
+          <CierreReceta usados={usados} onVolver={() => setTerminada(false)} onDescontar={onCocinar} onSinDescontar={onCerrar} />
+        ) : <>
         <div className="modal-body">
           <div className="receta-portada">
             <span aria-hidden="true">{receta.emoji}</span>
@@ -53,15 +66,19 @@ function Detalle({ receta, actividad, onCerrar, onFaltantes, onCocinar }) {
             </div>
           )}
 
-          <div className="card-title mb-8">Ingredientes</div>
+          <div className="receta-para">
+            <div className="card-title">Qué necesitás para</div>
+            <Personas personas={personas} onCambiar={onPersonas} />
+          </div>
           <ul className="receta-ingredientes">
             {receta.ingredientes.map((i, n) => (
-              <li key={n} className={i.producto ? 'hay' : 'falta'}>
-                <span>{i.producto ? '✓' : '○'} {i.nombre}</span><span>{medida(i)}{!i.producto && ' · falta'}</span>
+              <li key={n} className={!i.producto ? 'falta' : i.noAlcanza ? 'poco' : 'hay'}>
+                <span>{!i.producto ? '○' : i.noAlcanza ? '◐' : '✓'} {i.nombre}</span>
+                <span>{medida(i)}{!i.producto ? ' · falta' : i.noAlcanza && ` · tenés ${numero(i.producto.stock)} ${i.producto.unit}`}</span>
               </li>
             ))}
           </ul>
-          {receta.faltan.length > 0 && <button className="btn btn-ghost btn-sm mb-16" onClick={() => onFaltantes(receta.faltan)}>📝 Sumar lo que falta a la lista</button>}
+          {comprar.length > 0 && <button className="btn btn-ghost btn-sm mb-16" onClick={() => onFaltantes(comprar)}>📝 Sumar lo que falta a la lista</button>}
 
           <div className="card-title mb-8">Preparación</div>
           <ol className="receta-pasos">
@@ -75,9 +92,9 @@ function Detalle({ receta, actividad, onCerrar, onFaltantes, onCocinar }) {
           </ol>
         </div>
         <div className="modal-footer receta-pie">
-          {usados.length > 0 && <small>Se descuenta: {usados.map(u => `${u.nombre} (${numero(u.amount)}${u.unit === 'unidades' ? '' : ` ${u.unit}`})`).join(', ')}</small>}
-          <button className="btn btn-primary" onClick={() => onCocinar(usados)}>{usados.length ? 'La cociné, descontar' : 'Listo'}</button>
+          <button className="btn btn-primary" onClick={() => (usados.length ? setTerminada(true) : onCerrar())}>✓ Terminé de cocinar</button>
         </div>
+        </>}
       </div>
     </div>
   );
@@ -114,8 +131,9 @@ export default function Recetas({ products, onConsumeMultiple, showToast, house,
   };
 
   const pedirRecetas = () => conCarga(async () => {
-    const nuevas = (await suggestRecipes(products, preferencias, personas)).map((r, i) => normalizarReceta({ ...r, id: undefined }, i)).filter(Boolean);
-    if (!nuevas.length) throw new Error('La IA no devolvió recetas utilizables. Probá de nuevo.');
+    const nuevas = (await suggestRecipes(products, preferencias, personas)).map((r, i) => normalizarReceta({ ...r, id: undefined }, i)).filter(Boolean)
+      .filter(r => ![r.nombre, ...r.ingredientes.map(i => i.nombre)].some(t => rompeDieta(t, dietas)));
+    if (!nuevas.length) throw new Error('Ninguna idea de la IA sirvió para tus preferencias. Probá con las recetas de abajo.');
     setDeIA(nuevas);
   });
 
@@ -129,8 +147,7 @@ export default function Recetas({ products, onConsumeMultiple, showToast, house,
   };
 
   const cocinar = async (usados) => {
-    if (usados.length && !await onConsumeMultiple(usados)) return;
-    setAbierta(null);
+    if (await onConsumeMultiple(usados)) setAbierta(null);
   };
 
   return (
@@ -177,11 +194,7 @@ export default function Recetas({ products, onConsumeMultiple, showToast, house,
               <option value={1}>1 día</option><option value={2}>2 días</option><option value={3}>3 días</option>
             </select>
           </label>
-          <span className="personas">
-            <button className="btn btn-ghost btn-xs" aria-label="Menos personas" disabled={personas <= 1} onClick={() => setPersonas(p => p - 1)}>−</button>
-            {personas} {personas === 1 ? 'persona' : 'personas'}
-            <button className="btn btn-ghost btn-xs" aria-label="Más personas" disabled={personas >= 12} onClick={() => setPersonas(p => p + 1)}>+</button>
-          </span>
+          <Personas personas={personas} onCambiar={setPersonas} />
         </div>
         <p className="importador-nota">
           Es una guía general, no reemplaza a un profesional de nutrición.
@@ -209,8 +222,8 @@ export default function Recetas({ products, onConsumeMultiple, showToast, house,
                   <strong>{r.nombre}</strong>
                   <small>{r.ia && '✨ IA · '}{r.activos} min de trabajo · rinde {r.rinde} · dura {r.dura} d</small>
                   {r.aprovecha.length > 0 && <small className="urgente">⏰ Usa {r.aprovecha.join(', ')}</small>}
-                  <small className={r.faltan.length ? '' : 'completa'}>
-                    {!r.faltan.length ? 'Tenés todo' : `Tenés ${r.ingredientes.length - r.faltan.length} de ${r.ingredientes.length}`}
+                  <small className={r.faltan.length || r.noAlcanzan.length ? '' : 'completa'}>
+                    {!r.faltan.length ? (r.noAlcanzan.length ? `No alcanza: ${r.noAlcanzan.join(', ')}` : 'Tenés todo') : `Tenés ${r.ingredientes.length - r.faltan.length} de ${r.ingredientes.length}`}
                   </small>
                 </span>
                 {r.plato && <Plato plato={r.plato} chico />}
@@ -235,7 +248,7 @@ export default function Recetas({ products, onConsumeMultiple, showToast, house,
         </>
       )}
 
-      {receta && <Detalle key={receta.id} receta={receta} actividad={actividad} onCerrar={() => setAbierta(null)} onFaltantes={sumarFaltantes} onCocinar={cocinar} />}
+      {receta && <Detalle key={receta.id} receta={receta} actividad={actividad} personas={personas} onPersonas={setPersonas} onCerrar={() => setAbierta(null)} onFaltantes={sumarFaltantes} onCocinar={cocinar} />}
     </div>
   );
 }
