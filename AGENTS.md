@@ -7,6 +7,7 @@ Actualizado: 31/12/2026. Especificación, plan y tareas: `specs/001-escaneo-tick
 ```bash
 npm run dev
 npx vitest run         # cálculos, tickets, vencimientos, recetas, push, Worker
+npm run dev:prueba     # app con cuentas y base de mentira en localhost:5174 (Java 21)
 npm run test:reglas    # reglas de Firestore (Java 21: anteponer PATH=/opt/homebrew/opt/openjdk@21/bin:$PATH)
 npm run build && npx eslint .
 ```
@@ -34,6 +35,4 @@ GitHub Actions (`.github/workflows/pruebas.yml`) corre lint, pruebas, build y re
 ## Pendiente
 
 - Probar push en un dispositivo real y la lectura con IA con tickets reales variados.
-- Avisar por push las compras nuevas; hoy solo se envía el aviso de prueba.
 - `.npm_cache` ya no se versiona, pero sigue en el historial de git.
-- Copias automáticas de la base y un proyecto de Firebase para pruebas.

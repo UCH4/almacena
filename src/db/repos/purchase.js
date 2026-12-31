@@ -121,7 +121,8 @@ export async function recalcularSaldos(houseId) {
 /** Trae todo, no solo lo que está en pantalla. */
 export async function leerTodo(houseId) {
   const [compras, productos] = await Promise.all([getDocs(colCompras(houseId)), getDocs(colProductos(houseId))]);
-  return { purchases: compras.docs.map(conId), products: productos.docs.map(conId).filter(p => !p._deleted) };
+  const parcial = compras.metadata.fromCache || productos.metadata.fromCache;
+  return { parcial, purchases: compras.docs.map(conId), products: productos.docs.map(conId).filter(p => !p._deleted) };
 }
 
 /** Suma una copia de seguridad. Repetirla no duplica: el id sale del original. */

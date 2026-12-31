@@ -282,7 +282,6 @@ class MockDb {
   async markNotificationsRead() {
     this.guardar('notifications', this.leer('notifications', []).map(n => ({ ...n, leida: true })));
   }
-  async savePushSubscription() {}
 }
 
 export const mockDb = new MockDb();

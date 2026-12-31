@@ -3,6 +3,7 @@ import { dbProvider } from '../db/dbProvider';
 import { crearBackup, prepararImportacion } from '../services/backup';
 import { getUserName } from '../services/nombres';
 import { claveMesActual } from '../services/fechas';
+import { listarCopias, traerCopia } from '../services/avisos';
 import { elegirTema, temaElegido } from '../services/tema';
 
 export default function Mas({
@@ -43,14 +44,19 @@ export default function Mas({
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    await trabajar(async () => {
-      const { sinEquivalente, ...datos } = prepararImportacion(await file.text(), house, user.uid);
-      const aviso = sinEquivalente.length ? `\n\nEstas personas no están en la casa y sus gastos quedarán a tu nombre: ${sinEquivalente.join(', ')}.` : '';
-      if (!window.confirm(`La copia tiene ${datos.purchases.length} compras y ${datos.products.length} productos. Se suman a "${house.name}" sin duplicar.${aviso}\n\n¿Importar?`)) return;
-      const r = await dbProvider.importar(house.id, datos);
-      showToast(`✅ Se agregaron ${r.compras} compras y ${r.productos} productos`, 'success');
-    });
+    await restaurar(() => file.text());
   };
+
+  const [copias, setCopias] = useState(null);
+  const verCopias = () => trabajar(async () => setCopias(await listarCopias(house.id)));
+
+  const restaurar = (traer) => trabajar(async () => {
+    const { sinEquivalente, ...datos } = prepararImportacion(await traer(), house, user.uid);
+    const aviso = sinEquivalente.length ? `\n\nEstas personas no están en la casa y sus gastos quedarán a tu nombre: ${sinEquivalente.join(', ')}.` : '';
+    if (!window.confirm(`La copia tiene ${datos.purchases.length} compras y ${datos.products.length} productos. Se suman a "${house.name}" sin duplicar.${aviso}\n\n¿Importar?`)) return;
+    const r = await dbProvider.importar(house.id, datos);
+    showToast(`✅ Se agregaron ${r.compras} compras y ${r.productos} productos`, 'success');
+  });
 
   const unirse = async (e) => {
     e.preventDefault();
@@ -130,10 +136,17 @@ export default function Mas({
         <div className="importador-botones">
           <button className="btn btn-primary btn-sm" disabled={ocupado} onClick={exportar}>Exportar</button>
           <label className="btn btn-ghost btn-sm">Importar<input type="file" accept="application/json,.json" hidden disabled={ocupado} onChange={importar} /></label>
+          {!modoLocal && <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={verCopias}>Copias automáticas</button>}
           {modoLocal
             ? <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => trabajar(() => dbProvider.cargarEjemplo(), '✅ Datos de ejemplo cargados')}>Cargar datos de ejemplo</button>
             : <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => trabajar(() => dbProvider.recalcularSaldos(house.id), '✅ Saldos recalculados')}>Recalcular saldos</button>}
         </div>
+        {copias && (copias.length ? copias.map(f => (
+          <div key={f} className="item-lista">
+            <span>{f.split('-').reverse().join('/')}</span>
+            <button className="btn btn-ghost btn-xs" disabled={ocupado} onClick={() => restaurar(() => traerCopia(house.id, f))}>Restaurar</button>
+          </div>
+        )) : <p className="importador-texto mt-12">Todavía no hay copias. Se hace una por semana al abrir la app y se guardan dos meses.</p>)}
       </section>
 
       <section className="card mb-16">

@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -31,6 +31,14 @@ if (isConfigured) {
         tabManager: persistentMultipleTabManager()
       })
     });
+    if (import.meta.env.VITE_EMULADOR) {
+      connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      connectFirestoreEmulator(db, '127.0.0.1', 8080);
+      // Solo contra el emulador: entrar sin la ventana de Google, para las pruebas automáticas.
+      window.entrarDePrueba = (nombre) => signInWithCredential(auth, GoogleAuthProvider.credential(
+        JSON.stringify({ sub: nombre, email: `${nombre}@ejemplo.test`, email_verified: true, name: nombre })
+      ));
+    }
     isInitialized = true;
     console.log("AlacenaApp Firebase: Conectado con éxito y persistencia offline activada.");
   } catch (error) {

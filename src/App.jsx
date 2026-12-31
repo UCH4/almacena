@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Sidebar from './components/Sidebar';
 import MobileTabs from './components/MobileTabs';
 import Login from './components/Login';
@@ -27,7 +27,9 @@ import { useAuth } from './hooks/useAuth';
 import { useHouse } from './hooks/useHouse';
 import { useDataSync } from './hooks/useDataSync';
 import { useBalances } from './hooks/useBalances';
-import { usePushInit } from './hooks/usePushInit';
+import { useAvisos } from './hooks/useAvisos';
+import { avisarCompra, dejarDeAvisar } from './services/avisos';
+import { unsubscribeUser } from './services/pushNotifications';
 import { useImportador, tomarCompartidos } from './hooks/useImportador';
 
 export default function App() {
@@ -36,12 +38,23 @@ export default function App() {
   const [isDetailOpen, setIsDetailOpen] = useState(false);
 
   const { toasts, showToast } = useToast();
-  const { user, setUser, loadingAuth, loginError, handleLogin, handleLogout } = useAuth(showToast);
-  const { house, setHouse, userHouses, inviteCode, cargandoCasa, handleCreateHouse, handleCloseInviteModal, handleJoinHouse, handleLeaveHouse, handleSwitchHouse } = useHouse(user, showToast);
+  const { user, setUser, loadingAuth, loginError, handleLogin, handleLogout: cerrarSesion } = useAuth(showToast);
+  const { house, setHouse, userHouses, inviteCode, cargandoCasa, handleCreateHouse, handleCloseInviteModal, handleJoinHouse, handleLeaveHouse: salirDeCasa, handleSwitchHouse } = useHouse(user, showToast);
   const { purchases, products, notifications } = useDataSync(house?.id, setHouse);
   const balances = useBalances(house, purchases, user?.uid);
-  usePushInit(house?.id, user?.uid);
-  const importador = useImportador({ house, user, purchases });
+  useAvisos(house, products, user?.uid);
+  const alCargar = useCallback((compra) => avisarCompra(house, user.nickname, compra), [house, user]);
+  const importador = useImportador({ house, user, purchases, alCargar });
+
+  // Los avisos se cortan antes: después ya no hay permiso para pedirlo.
+  const handleLeaveHouse = async () => { await dejarDeAvisar(house.id); await salirDeCasa(); };
+  const handleLogout = async () => {
+    if (isFirebaseActive && house) {
+      await dejarDeAvisar(house.id);
+      await unsubscribeUser().catch(() => {});
+    }
+    await cerrarSesion();
+  };
   const { importar } = importador;
 
   const listo = Boolean(user?.nickname && house);
@@ -93,7 +106,10 @@ export default function App() {
   // Los errores los muestra el editor, que sigue abierto con lo cargado.
   const handleGuardarCompra = async (id, datos) => {
     if (id) await dbProvider.updatePurchase(house.id, id, datos);
-    else await dbProvider.addPurchase(house.id, datos);
+    else {
+      await dbProvider.addPurchase(house.id, datos);
+      alCargar(datos);
+    }
     showToast(`✅ Compra de ${pesos(datos.total)} guardada`, 'success');
   };
 
@@ -270,6 +286,7 @@ export default function App() {
             notifications={notifications}
             onMarkAllRead={handleMarkAllRead}
             house={house}
+            products={products}
             user={user}
           />
         )}

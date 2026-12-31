@@ -87,6 +87,11 @@ Collaborative household inventory, expense tracking, and cost-splitting PWA.
 - **Context:** Asked for vegetarian and gluten-free recipes, the model still proposed tuna and pasta.
 - **Decision:** `rompeDieta()` filters every AI recipe and replaces offending meals in the weekly plan with ones from the built-in recipes.
 
+### ADR-10: Household notices and backups in Workers KV
+- **Context:** Expiry notices must go out with the app closed. Reading Firestore from the Worker would need an admin key.
+- **Decision:** Clients send upcoming expiries to the Worker, which checks membership by reading the house with the caller's own token, so Firestore rules decide. KV holds expiries (45 days), push destinations (90 days) and weekly backups (60 days). A daily cron sends the notices.
+- **Trade-off:** Expiries are as fresh as the last time someone in the house opened the app. On the free plan, a few dozen houses fit in one cron run.
+
 ---
 
 ## Data Model

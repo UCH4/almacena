@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { requestPermission, subscribeUser, unsubscribeUser, saveSubscriptionToFirestore, sendTestPush } from '../services/pushNotifications';
-import { dbProvider, isFirebaseActive } from '../db/dbProvider';
+import { requestPermission, subscribeUser, unsubscribeUser, sendTestPush } from '../services/pushNotifications';
+import { dejarDeAvisar, sincronizarAvisos } from '../services/avisos';
+import { isFirebaseActive } from '../db/dbProvider';
 
-export default function Notificaciones({ notifications, onMarkAllRead, house, user }) {
+export default function Notificaciones({ notifications, onMarkAllRead, house, products }) {
   const [pushEnabled, setPushEnabled] = useState(() =>
     'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('alacena_push') !== 'no');
   const [pushStatus, setPushStatus] = useState('');
@@ -11,6 +12,7 @@ export default function Notificaciones({ notifications, onMarkAllRead, house, us
     try {
       if (pushEnabled) {
         await unsubscribeUser();
+        await dejarDeAvisar(house.id);
         localStorage.setItem('alacena_push', 'no');
         setPushEnabled(false);
         setPushStatus('Avisos desactivados en este dispositivo');
@@ -24,7 +26,7 @@ export default function Notificaciones({ notifications, onMarkAllRead, house, us
       if (!sub) throw new Error('este navegador no admite avisos.');
       localStorage.setItem('alacena_push', 'si');
       setPushEnabled(true);
-      await saveSubscriptionToFirestore(sub, dbProvider, house.id, user.uid);
+      await sincronizarAvisos(house.id, products, JSON.parse(JSON.stringify(sub)));
       await sendTestPush(sub);
       setPushStatus('✅ Avisos activados. Te mandamos uno de prueba.');
     } catch (e) {
@@ -54,7 +56,7 @@ export default function Notificaciones({ notifications, onMarkAllRead, house, us
               📡 Notificaciones push
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text2)' }}>
-              Habilitá este dispositivo para recibir avisos con la app cerrada
+              Te avisa con la app cerrada lo que vence hoy o mañana y las compras que cargan los demás
             </div>
           </div>
           <button

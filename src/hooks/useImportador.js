@@ -7,7 +7,7 @@ import { reportarError } from '../services/errores';
  * Cola de tickets. Vive en App para que la lectura siga aunque se cambie de página.
  * Estados de un trabajo: espera, leyendo, confirmada, pendiente, duplicada, error, deshecha.
  */
-export function useImportador({ house, user, purchases }) {
+export function useImportador({ house, user, purchases, alCargar }) {
   const [trabajos, setTrabajos] = useState([]);
   const cola = useRef([]);
   const ocupado = useRef(false);
@@ -15,8 +15,8 @@ export function useImportador({ house, user, purchases }) {
   const guardadas = useRef([]); // las de esta sesión, por si el listener todavía no las trajo
 
   useEffect(() => {
-    contexto.current = { house, user, purchases };
-  }, [house, user, purchases]);
+    contexto.current = { house, user, purchases, alCargar };
+  }, [house, user, purchases, alCargar]);
 
   useEffect(() => { guardadas.current = []; }, [house?.id]);
 
@@ -28,6 +28,7 @@ export function useImportador({ house, user, purchases }) {
     const purchaseId = await dbProvider.addPurchase(houseId, compra);
     guardadas.current.push({ ...compra, id: purchaseId });
     cambiar(id, { estado: compra.estado, purchaseId, compra, paso: '' });
+    contexto.current.alCargar?.(compra);
   }, [cambiar]);
 
   const procesar = useCallback(async () => {
