@@ -38,8 +38,8 @@ export default function Notificaciones({ notifications, onMarkAllRead, house, pr
     <div className="page active">
       <div className="page-header">
         <div className="page-title">
-          Notificaciones
-          <small>Alertas del sistema sobre stock, deudas e ingresos</small>
+          Avisos
+          <small>Compras, pagos y stock de la casa</small>
         </div>
         {notifications.some(n => !n.leida) && (
           <button className="btn btn-ghost btn-sm" onClick={onMarkAllRead}>
@@ -49,14 +49,15 @@ export default function Notificaciones({ notifications, onMarkAllRead, house, pr
       </div>
 
       {/* CONFIGURACIÓN PUSH */}
+      {!isFirebaseActive && <p className="importador-texto mb-16">Estás usando la app sin cuenta. Para recibir avisos de tu grupo, ingresá con una cuenta desde Más.</p>}
       {isFirebaseActive && <div className="card mb-16" style={{ padding: '16px' }}>
         <div className="flex-between">
           <div>
             <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '4px' }}>
-              📡 Notificaciones push
+              🔔 Avisos con la app cerrada
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text2)' }}>
-              Te avisa con la app cerrada lo que vence hoy o mañana y las compras y pagos que cargan los demás
+              Te avisa lo que vence hoy o mañana y las compras y pagos que cargan los demás
             </div>
           </div>
           <button

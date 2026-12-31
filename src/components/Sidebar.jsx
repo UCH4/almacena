@@ -60,7 +60,7 @@ export default function Sidebar({ activePage, setActivePage, unreadNotifs, pendi
         className={`nav-item ${activePage === 'notificaciones' ? 'active' : ''}`} 
         onClick={() => handleNavClick('notificaciones')}
       >
-        <span className="icon">🔔</span>Notificaciones 
+        <span className="icon">🔔</span>Avisos 
         {unreadNotifs > 0 && <span className="badge" id="badge-notif">{unreadNotifs}</span>}
       </button>
       <button 
